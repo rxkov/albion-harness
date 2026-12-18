@@ -1,0 +1,84 @@
+from fastapi.testclient import TestClient
+
+from albion_harness.api import create_app
+from albion_harness.config import Settings
+
+
+class FakeCatalog:
+    def search(self, q, limit=25):
+        return []
+
+    def get(self, name):
+        return {"unique_name": name, "name_pt": name, "tier": 4}
+
+
+class FakeAodp:
+    def __init__(self):
+        self.cache = __import__("albion_harness.cache", fromlist=["Cache"]).Cache(":memory:")
+
+    def fetch_prices(self, item_id, cities=None, quality=1):
+        return {
+            "item": item_id,
+            "stale": False,
+            "fetched_at": 1000.0,
+            "cities": [
+                {"city": "Lymhurst", "sell_price_min": 900, "buy_price_max": 800, "has_data": True},
+                {
+                    "city": "Caerleon",
+                    "sell_price_min": 1200,
+                    "buy_price_max": 1000,
+                    "has_data": True,
+                },
+                {"city": "Bridgewatch", "sell_price_min": 0, "buy_price_max": 0, "has_data": False},
+            ],
+        }
+
+
+def make_client(tmp_path):
+    settings = Settings(
+        token="", port=8765, price_ttl=300, db_path=tmp_path / "h.db", data_dir=tmp_path
+    )
+    app = create_app(settings, catalog=FakeCatalog(), aodp=FakeAodp())
+    return TestClient(app)
+
+
+def test_market_top(tmp_path):
+    c = make_client(tmp_path)
+    r = c.get("/api/market/top", params={"item": "T4_BAG"})
+    assert r.status_code == 200
+    b = r.json()
+    assert b["best_sells"][0]["city"] == "Lymhurst"
+    assert b["best_buys"][0]["city"] == "Caerleon"
+
+
+def test_calc_upgrade(tmp_path):
+    c = make_client(tmp_path)
+    r = c.post(
+        "/api/calc",
+        json={"kind": "upgrade", "args": {"base_price": 1000, "target_price": 1500, "tax": 0.08}},
+    )
+    assert r.status_code == 200
+    out = r.json()["result"]
+    assert out["profit"] == 380.0
+
+
+def test_calc_item_power(tmp_path):
+    c = make_client(tmp_path)
+    r = c.post("/api/calc", json={"kind": "item_power", "args": {"tier": 8, "enchant": 4}})
+    assert r.status_code == 200
+    assert r.json()["result"]["item_power"] == 1500
+
+
+def test_calc_invalid(tmp_path):
+    c = make_client(tmp_path)
+    r = c.post("/api/calc", json={"kind": "nope", "args": {}})
+    assert r.status_code == 422
+
+
+def test_export_prices_csv(tmp_path):
+    c = make_client(tmp_path)
+    r = c.get("/api/export/prices", params={"item": "T4_BAG"})
+    assert r.status_code == 200
+    assert "text/csv" in r.headers["content-type"]
+    assert "city,quality" in r.text
+    assert "Lymhurst" in r.text

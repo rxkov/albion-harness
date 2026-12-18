@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Albion Harness Overlay</title>
+<style>
+  :root { --bg: rgba(10,14,18,.62); --line: rgba(212,168,58,.35); --fg:#eef3f7; --muted:#9fb0c0; --gold:#f0cc66; --green:#2dd47a; --red:#ff5d6c; --mono: ui-monospace, Consolas, monospace; --sans: "Segoe UI", Arial, sans-serif; }
+  html,body { margin:0; background:transparent; color:var(--fg); font:12px/1.35 var(--sans); overflow:hidden; }
+  * { box-sizing:border-box; }
+  .hud { width: 430px; background: linear-gradient(180deg, rgba(16,22,29,.86), rgba(10,14,18,.72)); border:1px solid rgba(72,96,120,.7); border-top:2px solid var(--gold); box-shadow:0 10px 30px rgba(0,0,0,.35); backdrop-filter: blur(6px); border-radius:4px; overflow:hidden; }
+  .bar { display:flex; align-items:center; gap:8px; padding:8px 10px; background:rgba(212,168,58,.08); border-bottom:1px solid rgba(72,96,120,.5); -webkit-app-region: drag; }
+  .dot { width:7px; height:7px; border-radius:50%; background:#7f8c9a; }
+  .dot.ok { background:var(--green); box-shadow:0 0 8px rgba(45,212,122,.8); }
+  .dot.bad { background:var(--red); }
+  .title { font:700 10px var(--mono); letter-spacing:1.2px; color:var(--gold); }
+  .sp { flex:1; }
+  .mini { font:10px var(--mono); color:var(--muted); }
+  .btn { -webkit-app-region:no-drag; background:#121a22; color:#dbe5ee; border:1px solid #3a4d61; font:700 9px var(--mono); padding:5px 7px; border-radius:2px; cursor:pointer; }
+  .btn:hover { border-color:var(--gold); color:var(--gold); }
+  .body { padding:10px; -webkit-app-region:no-drag; }
+  .row { display:flex; gap:8px; align-items:center; }
+  input, select { background:#080c10; color:var(--fg); border:1px solid #314155; padding:7px 8px; font:12px var(--mono); border-radius:2px; outline:none; }
+  input:focus, select:focus { border-color:var(--gold); }
+  #q { flex:1; min-width:0; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+  .chip { padding:4px 7px; font:700 9px var(--mono); border:1px solid #2d3d4f; background:#0f141a; color:#93a3b3; cursor:pointer; }
+  .chip.active { color:#181205; background:linear-gradient(180deg,#f0cc66,#c99622); border-color:#f0cc66; }
+  .results { margin-top:8px; max-height:120px; overflow:auto; display:none; border:1px solid #1f2b38; background:#0a1016; }
+  .results.show { display:block; }
+  .r { padding:7px 8px; border-bottom:1px solid #17202a; cursor:pointer; display:flex; justify-content:space-between; gap:8px; }
+  .r:hover { background:#121a22; }
+  .r .n { color:#eef3f7; } .r .id { color:#718294; font:10px var(--mono); }
+  .name { margin-top:10px; font:700 15px/1.2 "Georgia", serif; color:#f3f6f8; }
+  .sub { color:var(--muted); font:10px var(--mono); margin-top:3px; }
+  .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:10px; }
+  .kpi { background:#0a1016; border:1px solid #1e2a36; padding:8px; min-width:0; }
+  .k { font:700 9px var(--sans); letter-spacing:1px; color:#7f8c9a; }
+  .v { margin-top:5px; font:800 16px/1 var(--mono); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .v.gold { color:var(--gold); } .v.green { color:var(--green); } .v.red { color:var(--red); }
+  .s { margin-top:4px; font:10px var(--mono); color:#7f8c9a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .book { margin-top:10px; border:1px solid #1e2a36; background:#0a1016; }
+  .book-h { display:flex; justify-content:space-between; padding:6px 8px; font:700 9px var(--mono); color:#7f8c9a; border-bottom:1px solid #1e2a36; }
+  .line { display:flex; justify-content:space-between; padding:5px 8px; font:11px var(--mono); border-bottom:1px solid #141c25; }
+  .line:last-child { border-bottom:0; }
+  .ask { color:#ff7a86; } .bid { color:#52df93; }
+  .insight { margin-top:10px; padding:9px; background:rgba(212,168,58,.07); border:1px solid rgba(212,168,58,.25); font:11px/1.55 var(--sans); color:#dbe5ee; min-height:44px; }
+  .foot { margin-top:8px; display:flex; gap:8px; align-items:center; color:#7f8c9a; font:10px var(--mono); }
+  .collapsed .body { display:none; }
+  .collapsed { width: 260px; }
+</style>
+</head>
+<body>
+<div class="hud" id="hud">
+  <div class="bar" id="drag">
+    <span class="dot" id="dot"></span>
+    <span class="title">ALBION HARNESS</span>
+    <span class="mini" id="clock">--:--:--</span>
+    <span class="sp"></span>
+    <button class="btn" id="btn-refresh" title="Atualizar">SYNC</button>
+    <button class="btn" id="btn-collapse" title="Minimizar">_</button>
+  </div>
+  <div class="body">
+    <div class="row">
+      <input id="q" placeholder="buscar item... (madeira 2, bolsa 4)" autocomplete="off">
+      <select id="city">
+        <option>Lymhurst</option><option>Bridgewatch</option><option>Fort Sterling</option>
+        <option>Martlock</option><option>Thetford</option><option>Caerleon</option><option>Brecilien</option>
+      </select>
+    </div>
+    <div class="chips">
+      <button class="chip active" data-preset="T4_BAG">T4 Bolsa</button>
+      <button class="chip" data-preset="T4_WOOD">T4 Madeira</button>
+      <button class="chip" data-preset="T5_WOOD">T5 Madeira</button>
+      <button class="chip" data-preset="T4_HIDE">T4 Couro</button>
+    </div>
+    <div class="results" id="results"></div>
+
+    <div class="name" id="name">Selecione um item</div>
+    <div class="sub" id="sub">HUD de mercado · AODP West · read-only</div>
+
+    <div class="grid">
+      <div class="kpi"><div class="k">ASK (MENOR)</div><div class="v red" id="ask">—</div><div class="s" id="askc">—</div></div>
+      <div class="kpi"><div class="k">BID (MAIOR)</div><div class="v green" id="bid">—</div><div class="s" id="bidc">—</div></div>
+      <div class="kpi"><div class="k">SPREAD</div><div class="v gold" id="spread">—</div><div class="s" id="spreadp">—</div></div>
+    </div>
+
+    <div class="book">
+      <div class="book-h"><span>TOP CIDADES</span><span id="age">—</span></div>
+      <div id="book"></div>
+    </div>
+
+    <div class="insight" id="insight">Dica: busque um item ou clique num preset. Eu mostro onde comprar/vender e o flip.</div>
+    <div class="foot"><span id="status">desconectado</span><span class="sp"></span><span>Ctrl+Shift+O oculta</span></div>
+  </div>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const BASE = new URLSearchParams(location.search).get('base') || 'http://192.168.15.4:8765';
+const state = { item:'T4_BAG', city: localStorage.getItem('ov_city') || 'Lymhurst', timer:null };
+$('city').value = state.city;
+
+function fmt(n){ return n==null||n===0?'—':Number(n).toLocaleString('pt-BR'); }
+function age(iso){ if(!iso) return '—'; const d=(Date.now()-new Date(iso+'Z').getTime())/1000; if(d<60) return Math.round(d)+'s'; if(d<3600) return Math.round(d/60)+'min'; if(d<86400) return Math.round(d/3600)+'h'; return Math.round(d/86400)+'d'; }
+
+async function api(path){
+  const r = await fetch(BASE+path);
+  if(!r.ok) throw new Error(r.status+' '+r.statusText);
+  return r.json();
+}
+
+async function loadItem(itemId){
+  state.item = itemId;
+  localStorage.setItem('ov_item', itemId);
+  $('status').textContent = 'carregando '+itemId+'...';
+  try {
+    const [prices, flip] = await Promise.all([
+      api('/api/prices?item='+encodeURIComponent(itemId)+'&quality=1'),
+      api('/api/flip?item='+encodeURIComponent(itemId)+'&tax=0.08')
+    ]);
+    render(prices, flip);
+    $('dot').className='dot ok';
+    $('status').textContent = 'ao vivo · '+new Date().toLocaleTimeString('pt-BR');
+  } catch(e) {
+    $('dot').className='dot bad';
+    $('status').textContent = 'erro: '+e.message;
+  }
+}
+
+function render(prices, flip){
+  const rows = (prices.cities || prices.data || []);
+  $('name').textContent = state.item;
+  $('sub').textContent = 'cidade: '+state.city+' · '+rows.length+' mercados';
+
+  const sells = rows.filter(r=>r.sell_price_min>0).sort((a,b)=>a.sell_price_min-b.sell_price_min);
+  const buys = rows.filter(r=>r.buy_price_max>0).sort((a,b)=>b.buy_price_max-a.buy_price_max);
+  const bestAsk = sells[0];
+  const bestBid = buys[0];
+  $('ask').textContent = bestAsk?fmt(bestAsk.sell_price_min):'—';
+  $('askc').textContent = bestAsk?bestAsk.city:'sem ask';
+  $('bid').textContent = bestBid?fmt(bestBid.buy_price_max):'—';
+  $('bidc').textContent = bestBid?bestBid.city:'sem bid';
+  if(bestAsk && bestBid){
+    const sp = bestAsk.sell_price_min - bestBid.buy_price_max;
+    $('spread').textContent = fmt(sp);
+    $('spreadp').textContent = ((sp/bestAsk.sell_price_min)*100).toFixed(2)+'%';
+  } else { $('spread').textContent='—'; $('spreadp').textContent='—'; }
+
+  const top = [...sells.slice(0,3).map(r=>({side:'ask',city:r.city,price:r.sell_price_min,when:r.sell_price_min_date})),
+               ...buys.slice(0,2).map(r=>({side:'bid',city:r.city,price:r.buy_price_max,when:r.buy_price_max_date}))];
+  $('book').innerHTML = top.length ? top.map(r=>
+    `<div class="line"><span class="${r.side}">${r.side.toUpperCase()} · ${r.city}</span><span>${fmt(r.price)} <span style="color:#718294">${age(r.when)}</span></span></div>`
+  ).join('') : '<div class="line"><span>sem dados</span><span>—</span></div>';
+  $('age').textContent = top[0]?.when ? ('age '+age(top[0].when)) : '—';
+
+  const route = (flip.routes||[])[0];
+  if(route){
+    $('insight').innerHTML = `<b style="color:var(--gold)">FLIP</b> comprar <b>${route.buy_city}</b> ${fmt(route.buy_price)}s → vender <b>${route.sell_city}</b> ${fmt(route.sell_price)}s · lucro <b style="color:var(--green)">+${fmt(route.profit)}s/un</b> (${route.roi_pct.toFixed(1)}% ROI)`;
+  } else if(bestAsk) {
+    const local = rows.find(r=>r.city===state.city);
+    const localAsk = local && local.sell_price_min>0 ? local.sell_price_min : null;
+    const target = localAsk || bestAsk.sell_price_min;
+    const net = Math.round(target*0.92*100)/100;
+    $('insight').innerHTML = `<b style="color:var(--gold)">VENDA</b> menor ask: <b>${bestAsk.city}</b> ${fmt(bestAsk.sell_price_min)}s. ${localAsk?`Sua cidade (${state.city}): ${fmt(localAsk)}s.`:`Sem ask em ${state.city}.`} Líquido ref. (8%): <b style="color:var(--green)">${fmt(net)}s/un</b>.`;
+  } else {
+    $('insight').textContent = 'Sem dados de preço para este item agora.';
+  }
+}
+
+async function search(q){
+  q=(q||'').trim(); const box=$('results');
+  if(q.length<2){ box.classList.remove('show'); box.innerHTML=''; return; }
+  try{
+    const d = await api('/api/items?q='+encodeURIComponent(q)+'&limit=8');
+    const items=d.items||[];
+    if(!items.length){ box.innerHTML='<div class="r"><span class="n">nenhum item</span></div>'; box.classList.add('show'); return; }
+    box.innerHTML = items.map(it=>`<div class="r" data-id="${it.unique_name}"><span class="n">${it.name_pt||it.name_en||it.unique_name}</span><span class="id">${it.unique_name}</span></div>`).join('');
+    box.classList.add('show');
+    box.querySelectorAll('.r[data-id]').forEach(el=>el.onclick=()=>{ $('q').value=el.dataset.id; box.classList.remove('show'); loadItem(el.dataset.id); });
+  }catch(e){ /* ignore */ }
+}
+
+$('q').addEventListener('input', e=>{ clearTimeout(state.timer); state.timer=setTimeout(()=>search(e.target.value), 250); });
+$('q').addEventListener('keydown', e=>{ if(e.key==='Enter'){ const first=$('results .r[data-id]'); if(first) first.click(); else if($('q').value.trim()) loadItem($('q').value.trim().toUpperCase()); }});
+$('city').addEventListener('change', e=>{ state.city=e.target.value; localStorage.setItem('ov_city', state.city); loadItem(state.item); });
+$('btn-refresh').onclick=()=>loadItem(state.item);
+$('btn-collapse').onclick=()=>{ $('hud').classList.toggle('collapsed'); };
+document.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>{ document.querySelectorAll('.chip').forEach(x=>x.classList.remove('active')); b.classList.add('active'); loadItem(b.dataset.preset); });
+
+function tick(){ $('clock').textContent = new Date().toLocaleTimeString('pt-BR',{hour12:false}); }
+setInterval(tick,1000); tick();
+
+const last = localStorage.getItem('ov_item') || 'T4_BAG';
+loadItem(last);
+setInterval(()=>loadItem(state.item), 60000);
+</script>
+</body>
+</html>
