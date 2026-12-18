@@ -568,21 +568,26 @@
   </aside>
 
   <main>
-    <div class="card market-home" id="empty">
-      <div class="mkt-head">
-        <div>
-          <div class="eyebrow">ALBION WEST · MERCADO</div>
-          <h2 class="mkt-title">Escolha um item para analisar</h2>
-          <p class="mkt-sub">Clique no ícone do item para ver preços por cidade, spread, gráfico, order book e rotas de flip. Use os filtros da lateral para navegar por categoria, tier e encantamento.</p>
-        </div>
-        <div class="mkt-kpis">
-          <div class="hero-kpi"><div class="k">OURO</div><div class="v" id="mkt-gold">—</div><div class="s">AODP West</div></div>
-          <div class="hero-kpi"><div class="k">ITENS</div><div class="v" id="mkt-total">—</div><div class="s">catálogo local</div></div>
-          <div class="hero-kpi"><div class="k">OPORTUNIDADES</div><div class="v" id="mkt-opps">—</div><div class="s">flip/spread ao vivo</div></div>
+    <div id="empty">
+      <div class="card">
+        <div class="tk-head" style="align-items:flex-end">
+          <div class="names">
+            <div class="eyebrow">ALBION WEST · MERCADO</div>
+            <h2 class="item-title" style="font-size:30px;margin-top:6px">Mercado <span style="color:var(--gold2)">West</span></h2>
+            <div class="tk-sub">
+              <span>Clique no ícone de um item para ver preços, spread, gráfico e rotas.</span>
+              <span class="pill">AODP</span>
+            </div>
+          </div>
+          <div class="mkt-kpis">
+            <div class="hero-kpi"><div class="k">OURO</div><div class="v" id="mkt-gold">—</div><div class="s">AODP West</div></div>
+            <div class="hero-kpi"><div class="k">ITENS</div><div class="v" id="mkt-total">—</div><div class="s">catálogo local</div></div>
+            <div class="hero-kpi"><div class="k">OPORTUNIDADES</div><div class="v" id="mkt-opps">—</div><div class="s">flip/spread ao vivo</div></div>
+          </div>
         </div>
       </div>
 
-      <div class="insights-wrap">
+      <div class="card" style="margin-top:16px">
         <div class="insights-head">
           <div>
             <div class="eyebrow">RECOMENDAÇÕES AO VIVO</div>
@@ -599,10 +604,10 @@
         <div class="table-note" id="insights-note">Carregando oportunidades (flip/spread) dos itens mais negociados…</div>
       </div>
 
-      <div class="mkt-browse">
+      <div class="card" style="margin-top:16px">
         <div class="insights-head">
           <div>
-            <div class="eyebrow">CATÁLOGO</div>
+            <div class="eyebrow">CATÁLOGO · CLIQUE PARA ABRIR</div>
             <h3 id="mkt-heading">Todos os itens</h3>
           </div>
           <span class="table-note" id="market-count" style="margin:0">carregando…</span>

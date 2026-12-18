@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Albion Harness · Ferramentas</title>
+<style>
+  :root { color-scheme:dark; --bg:#07090c; --panel:#10161d; --panel2:#0d1218; --line:#253241; --line2:#3a4d61; --fg:#e7edf2; --muted:#8a97a5; --gold:#d4a83a; --gold2:#f0cc66; --green:#2dd47a; --red:#ff5d6c; --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace; --serif:"Cinzel","Palatino Linotype","Book Antiqua",Palatino,Georgia,serif; --sans:"Avenir Next","Segoe UI","Helvetica Neue",Arial,sans-serif; }
+  *{box-sizing:border-box} html{min-height:100%;background:var(--bg)} body{margin:0;color:var(--fg);font:13px/1.45 var(--sans);background:radial-gradient(900px 420px at 15% -10%, rgba(212,168,58,.16), transparent 60%), linear-gradient(180deg,#0a0d11 0%,#07090c 100%);}
+  a{color:#7fd3ff} .mono, td, th, input, select, button {font-family:var(--mono)}
+  header.top{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:16px;padding:10px 20px;background:rgba(10,13,17,.9);border-bottom:1px solid var(--line);backdrop-filter:blur(10px)}
+  .brand h1{margin:0;font:700 18px/1 var(--serif);letter-spacing:2.4px;text-transform:uppercase;color:var(--gold2)}
+  .brand .sub{margin-top:4px;font:10px/1 var(--mono);letter-spacing:1.8px;color:#93a2b3;text-transform:uppercase}
+  .rule{flex:1;height:1px;background:linear-gradient(90deg, rgba(212,168,58,.55), transparent);min-width:20px}
+  .top-nav{display:flex;gap:6px;align-items:center}.nav-btn{display:inline-flex;align-items:center;padding:7px 11px;border:1px solid var(--line2);border-radius:2px;background:rgba(255,255,255,.03);color:#c9d5e1;font:700 10px var(--mono);letter-spacing:.8px;text-decoration:none}.nav-btn:hover{border-color:var(--gold);color:var(--gold2)} .nav-btn.active{border-color:rgba(212,168,58,.55);color:var(--gold2);background:rgba(212,168,58,.1)}
+  .wrap{max-width:1380px;margin:0 auto;padding:18px 20px 40px}
+  .eyebrow{font:700 10px/1 var(--sans);letter-spacing:1.6px;color:var(--muted);text-transform:uppercase}
+  .card{position:relative;background:linear-gradient(180deg, rgba(18,24,32,.96), rgba(12,17,23,.96));border:1px solid var(--line);border-radius:2px;padding:14px;box-shadow:0 10px 30px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.03);overflow:hidden}
+  .card::before{content:"";position:absolute;left:0;top:0;right:0;height:2px;background:linear-gradient(90deg,var(--gold),rgba(99,179,255,.35) 40%,transparent 75%);opacity:.85}
+  .card h2{display:flex;align-items:center;gap:10px;margin:0 0 12px;font:700 11px/1 var(--sans);letter-spacing:1.6px;text-transform:uppercase;color:#d7e2ec}
+  .card h2::before{content:"";width:8px;height:8px;border:1px solid var(--gold);transform:rotate(45deg);background:rgba(212,168,58,.2);flex:none}
+  .hero{display:flex;gap:18px;align-items:flex-end;justify-content:space-between;flex-wrap:wrap}
+  .hero h3{margin:6px 0 6px;font:700 30px/1.15 var(--serif);letter-spacing:1.2px;color:#f0f4f8;text-transform:uppercase}
+  .hero p{margin:0;color:#9aa8b7;max-width:720px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin-top:16px}
+  .tool{padding:14px;background:linear-gradient(180deg,#0e151d,#090e13);border:1px solid #1f2b38;border-radius:2px}
+  .tool h4{margin:0 0 6px;font:700 13px var(--sans);color:#f0f4f8}
+  .tool p{margin:0 0 10px;color:#9aa8b7;font-size:12px;min-height:34px}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:end}.row > label{display:flex;flex-direction:column;gap:5px;font:700 10px var(--mono);color:#7f8c9a;flex:1;min-width:90px}
+  input,select{width:100%;padding:9px 10px;background:#080c10;border:1px solid #314155;color:#eef3f7;border-radius:2px;outline:none}
+  input:focus,select:focus{border-color:var(--gold)}
+  .btn{padding:9px 12px;border:1px solid rgba(212,168,58,.55);background:rgba(212,168,58,.1);color:var(--gold2);font:700 10px var(--mono);letter-spacing:.8px;border-radius:2px;cursor:pointer}
+  .btn:hover{background:rgba(212,168,58,.18)}
+  .out{margin-top:10px;padding:10px;background:#0a1016;border:1px solid #1e2a36;min-height:44px;font:11px/1.6 var(--mono);color:#c8d7e5;white-space:pre-wrap;overflow:auto}
+  .out.good{border-color:rgba(45,212,122,.35);color:#aee7c8}
+  .out.bad{border-color:rgba(255,93,108,.35);color:#ffb0b8}
+  .kpis{display:grid;grid-template-columns:repeat(3,minmax(120px,1fr));gap:8px;flex:1 1 360px;max-width:520px}
+  .kpi{background:#0a1016;border:1px solid #1e2a36;border-left:3px solid var(--gold);padding:12px}
+  .kpi .k{font:700 9px var(--sans);letter-spacing:1.2px;color:#7f8c9a}.kpi .v{margin-top:7px;font:800 18px/1 var(--mono);color:#f0f4f8}.kpi .s{margin-top:6px;font:11px var(--mono);color:#7f8c9a}
+  table{width:100%;border-collapse:collapse;font-size:12px} th,td{padding:8px 6px;border-bottom:1px solid #1a2430;text-align:left} th{font:700 9px var(--sans);letter-spacing:1px;color:#7f8c9a;text-transform:uppercase}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><h1>Albion Harness</h1><div class="sub">Mercado do Reino · West</div></div>
+  <span class="rule"></span>
+  <nav class="top-nav" aria-label="Navegação principal">
+    <a class="nav-btn" href="/">MERCADO</a>
+    <a class="nav-btn active" href="/tools">FERRAMENTAS</a>
+    <a class="nav-btn" href="/live">LIVE</a>
+  </nav>
+</header>
+<div class="wrap">
+  <div class="card">
+    <div class="hero">
+      <div>
+        <div class="eyebrow">CALCULADORAS · INTEL · EXPORT</div>
+        <h3>Ferramentas</h3>
+        <p>Mesmas ferramentas do harness, no mesmo layout. Os cálculos usam as APIs locais (/api/calc, /api/gold, /api/market/top, /api/player, /api/export/*).</p>
+      </div>
+      <div class="kpis">
+        <div class="kpi"><div class="k">OURO</div><div class="v" id="gold-now">—</div><div class="s">preço atual</div></div>
+        <div class="kpi"><div class="k">API</div><div class="v" id="api-ok">—</div><div class="s">status local</div></div>
+        <div class="kpi"><div class="k">MODO</div><div class="v">LOCAL</div><div class="s">sem conta</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card tool" id="gold-card">
+      <h2>Preço do ouro</h2>
+      <p>Últimos pontos do ouro (AODP) via API local.</p>
+      <button class="btn" onclick="loadGold()">ATUALIZAR OURO</button>
+      <div class="out" id="gold-out">Clique em atualizar.</div>
+    </div>
+
+    <div class="card tool">
+      <h2>Calculadora de transporte</h2>
+      <p>Lucro líquido de transportar/flip manual entre cidades.</p>
+      <div class="row">
+        <label>Compra<input id="t-buy" type="number" value="1000"></label>
+        <label>Venda<input id="t-sell" type="number" value="1300"></label>
+        <label>Taxa<input id="t-tax" type="number" step="0.01" value="0.04"></label>
+        <label>Peso<input id="t-w" type="number" step="0.1" value="0"></label>
+      </div>
+      <div class="row" style="margin-top:8px"><button class="btn" onclick="calc('transport',{buy_price:+v('t-buy'),sell_price:+v('t-sell'),tax:+v('t-tax'),weight:+v('t-w')},'t-out')">CALCULAR</button></div>
+      <div class="out" id="t-out">—</div>
+    </div>
+
+    <div class="card tool">
+      <h2>Calculadora de lucro (craft/refino)</h2>
+      <p>Custo efetivo com return rate, taxa e lucro.</p>
+      <div class="row">
+        <label>Preço venda<input id="c-sell" type="number" value="5000"></label>
+        <label>Custo material<input id="c-mat" type="number" value="3500"></label>
+        <label>Return rate<input id="c-rr" type="number" step="0.01" value="0.248"></label>
+        <label>Taxa<input id="c-tax" type="number" step="0.001" value="0.065"></label>
+      </div>
+      <div class="row" style="margin-top:8px"><label>Station fee<input id="c-fee" type="number" value="0"></label><button class="btn" onclick="calc('craft',{sell_price:+v('c-sell'),material_cost:+v('c-mat'),return_rate:+v('c-rr'),tax:+v('c-tax'),station_fee:+v('c-fee')},'c-out')">CALCULAR</button></div>
+      <div class="out" id="c-out">—</div>
+    </div>
+
+    <div class="card tool">
+      <h2>Focus / retorno de recursos</h2>
+      <p>RR efetivo quando focus substitui o base RR.</p>
+      <div class="row">
+        <label>Base RR<input id="rr-base" type="number" step="0.01" value="0.152"></label>
+        <label>Focus RR<input id="rr-focus" type="number" step="0.01" value="0.435"></label>
+      </div>
+      <div class="row" style="margin-top:8px"><button class="btn" onclick="calcRR()">CALCULAR</button></div>
+      <div class="out" id="rr-out">—</div>
+    </div>
+
+    <div class="card tool">
+      <h2>Upgrade / transmutação / refino</h2>
+      <p>Custos e lucro de upgrade/transmute.</p>
+      <div class="row">
+        <label>Base<input id="u-base" type="number" value="10000"></label>
+        <label>Alvo<input id="u-target" type="number" value="15000"></label>
+        <label>Taxa<input id="u-tax" type="number" step="0.01" value="0.065"></label>
+      </div>
+      <div class="row" style="margin-top:8px"><button class="btn" onclick="calc('upgrade',{base_price:+v('u-base'),target_price:+v('u-target'),tax:+v('u-tax')},'u-out')">CALCULAR UPGRADE</button></div>
+      <div class="row" style="margin-top:10px">
+        <label>Preço input<input id="tr-in" type="number" value="800"></label>
+        <label>Qtd input<input id="tr-qty" type="number" value="3"></label>
+        <label>Taxa estação<input id="tr-fee" type="number" value="0"></label>
+      </div>
+      <div class="row" style="margin-top:8px"><button class="btn" onclick="calc('transmute',{input_price:+v('tr-in'),input_qty:+v('tr-qty'),station_fee:+v('tr-fee')},'u-out')">CALCULAR TRANSMUTE</button></div>
+      <div class="out" id="u-out">—</div>
+    </div>
+
+    <div class="card tool">
+      <h2>Premium / destiny / reparo</h2>
+      <p>Break-even de premium, pontos de destino e reparo.</p>
+      <div class="row">
+        <label>Custo premium<input id="p-cost" type="number" value="15000000"></label>
+        <label>Lucro/dia<input id="p-day" type="number" value="500000"></label>
+      </div>
+      <div class="row" style="margin-top:8px"><button class="btn" onclick="calc('premium',{premium_cost_silver:+v('p-cost'),profit_per_day:+v('p-day')},'p-out')">PREMIUM</button></div>
+      <div class="row" style="margin-top:10px">
+        <label>Fama<input id="d-fame" type="number" value="100000"></label>
+        <label>Valor item<input id="r-val" type="number" value="100000"></label>
+        <label>Durab. perdida<input id="r-dur" type="number" step="0.01" value="0.1"></label>
+      </div>
+      <div class="row" style="margin-top:8px"><button class="btn" onclick="calc('destiny',{fame:+v('d-fame')},'p-out')">DESTINY</button> <button class="btn" onclick="calc('repair',{item_value:+v('r-val'),durability_lost:+v('r-dur')},'p-out')">REPARO</button></div>
+      <div class="out" id="p-out">—</div>
+    </div>
+
+    <div class="card tool">
+      <h2>Player intel</h2>
+      <p>Busca de player (Gameinfo) e score de perigo.</p>
+      <div class="row"><label>Nome<input id="pl-name" value="" placeholder="Nick do jogador"></label></div>
+      <div class="row" style="margin-top:8px"><button class="btn" onclick="playerIntel()">BUSCAR</button></div>
+      <div class="out" id="pl-out">—</div>
+    </div>
+
+    <div class="card tool">
+      <h2>Top mercado (spread)</h2>
+      <p>Consulta /api/market/top para um item.</p>
+      <div class="row"><label>Item ID<input id="top-item" value="T4_BAG" placeholder="T4_BAG"></label><label>Qualidade<input id="top-q" type="number" value="1" min="1" max="5"></label></div>
+      <div class="row" style="margin-top:8px"><button class="btn" onclick="marketTop()">BUSCAR</button></div>
+      <div class="out" id="top-out">—</div>
+    </div>
+
+    <div class="card tool">
+      <h2>Exportar preços (CSV)</h2>
+      <p>Download do CSV de preços por item.</p>
+      <div class="row"><label>Item ID<input id="ex-item" value="T4_BAG" placeholder="T4_BAG"></label><label>Qualidade<input id="ex-q" type="number" value="1" min="1" max="5"></label></div>
+      <div class="row" style="margin-top:8px"><button class="btn" onclick="exportCsv()">BAIXAR CSV</button></div>
+      <div class="out" id="ex-out">O arquivo será baixado pelo navegador.</div>
+    </div>
+  </div>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const v = (id) => $(id).value;
+function fmt(n){ if(n==null || Number.isNaN(+n)) return '—'; return (+n).toLocaleString('pt-BR',{maximumFractionDigits:2}); }
+function show(id, obj, ok=true){ const el=$(id); el.className='out ' + (ok?'good':'bad'); el.textContent = typeof obj==='string'?obj:JSON.stringify(obj,null,2); }
+async function api(path, opts){ const r = await fetch(path, {headers:{'Content-Type':'application/json'}, ...opts}); const t = await r.text(); let d; try{ d=JSON.parse(t);}catch{ d={raw:t}; } if(!r.ok) throw new Error(d.detail || d.error || ('HTTP '+r.status)); return d; }
+async function calc(kind, args, outId){ try{ const d = await api('/api/calc',{method:'POST',body:JSON.stringify({kind,args})}); show(outId, d.result, true); } catch(e){ show(outId, String(e.message||e), false); } }
+function calcRR(){ const base=+v('rr-base'), focus=+v('rr-focus'); show('rr-out', {base_rr:base, focus_rr:focus, effective_rr: Math.max(base,focus), bonus_pct: +((Math.max(base,focus)-base)*100).toFixed(2)}); }
+async function loadGold(){
+  try{
+    const d = await api('/api/gold');
+    const pts = d.points || d.prices || [];
+    const last = pts[pts.length-1] || d.latest || null;
+    const price = last ? (last.price ?? last.avg_price ?? last) : null;
+    $('gold-now').textContent = price ? fmt(price) : '—';
+    show('gold-out', {latest:last, points: pts.slice(-10)}, true);
+  } catch(e){ show('gold-out', String(e.message||e), false); }
+}
+async function playerIntel(){
+  const name = v('pl-name').trim(); if(!name) return show('pl-out','Informe o nome.',false);
+  show('pl-out','Buscando...');
+  try{
+    const scan = await api('/api/player?name='+encodeURIComponent(name));
+    let danger = null; try{ danger = await api('/api/player/danger?name='+encodeURIComponent(name)); } catch(_){}
+    show('pl-out', {scan, danger});
+  } catch(e){ show('pl-out', String(e.message||e), false); }
+}
+async function marketTop(){
+  const item=v('top-item').trim().toUpperCase(), q=v('top-q')||1;
+  if(!item) return show('top-out','Informe item.',false);
+  show('top-out','Buscando...');
+  try{ const d = await api('/api/market/top?item='+encodeURIComponent(item)+'&quality='+encodeURIComponent(q)); show('top-out', d); }
+  catch(e){ show('top-out', String(e.message||e), false); }
+}
+function exportCsv(){
+  const item=v('ex-item').trim().toUpperCase(), q=v('ex-q')||1;
+  if(!item) return show('ex-out','Informe item.',false);
+  const url = '/api/export/prices?item='+encodeURIComponent(item)+'&quality='+encodeURIComponent(q);
+  $('ex-out').textContent = 'Abrindo '+url;
+  window.location.href = url;
+}
+(async function init(){
+  try{ const h = await api('/api/health'); $('api-ok').textContent = h.status || 'ok'; } catch(e){ $('api-ok').textContent = 'erro'; }
+  loadGold();
+})();
+</script>
+</body>
+</html>

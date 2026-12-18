@@ -569,57 +569,10 @@ def create_app(
 
     @app.get("/tools", response_class=HTMLResponse)
     def tools_page() -> HTMLResponse:
-        cards = [
-            ("Pricecheck / Mercado", "/", "Preços AODP, histórico, spread, flip.", "/api/prices"),
-            ("Gold", "/api/gold", "Histórico de ouro (AODP).", "/api/gold"),
-            ("Calculadoras", "/api/features", "Craft/refine/transmute/transport etc.", "/api/calc"),
-            (
-                "Player Intel",
-                "/api/player?name=Player",
-                "Scan, danger, kills/deaths.",
-                "/api/player/danger",
-            ),
-            ("Watchlist / Alertas", "/api/watchlist", "Alertas locais por preço.", "/api/alerts"),
-            ("Ignore List", "/api/ignorelist", "Players ignorados/notas.", "/api/ignorelist"),
-            ("Builds/Specs/Portfolio", "/api/builds", "Armazenamento local JSON.", "/api/specs"),
-            ("Loot Log", "/api/lootlog", "Registro manual local.", "/api/lootlog"),
-            (
-                "Export CSV",
-                "/api/export/prices?item=T4_BAG",
-                "Exporta preços por item.",
-                "/api/export/prices",
-            ),
-            ("Overlay/Live", "/overlay", "HUD local e visão live.", "/live"),
-        ]
-        parts = []
-        for title, href, desc, tag in cards:
-            parts.append(
-                f"<div class='card'><h3><a href='{href}'>{title}</a></h3>"
-                f"<p>{desc}</p><div class='tag'>{tag}</div></div>"
-            )
-        html = (
-            "<!doctype html><html lang='pt-BR'><head><meta charset='utf-8'>"
-            "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-            "<title>Albion Harness - Ferramentas</title><style>"
-            "body{margin:0;background:#0b0f14;color:#e7edf2;font:14px/1.5 ui-sans-serif,system-ui}"
-            ".wrap{max-width:1100px;margin:0 auto;padding:24px}"
-            "h1{margin:0 0 8px;color:#f0cc66;font:700 28px Georgia,serif}"
-            ".m{color:#8a97a5;margin:0 0 18px}"
-            ".grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}"
-            ".card{background:#121923;border:1px solid #263241;padding:14px;border-radius:4px}"
-            ".card h3{margin:0 0 6px;font-size:14px}.card p{margin:0;color:#93a2b3;font-size:12px}"
-            "a{color:#7fd3ff}.tag{margin-top:8px;font:10px ui-monospace,monospace;color:#d4a83a}"
-            ".btn{display:inline-block;padding:8px 12px;border:1px solid rgba(212,168,58,.55);"
-            "background:rgba(212,168,58,.1);color:#f0cc66;text-decoration:none;"
-            "font:700 11px ui-monospace,monospace;letter-spacing:.6px;border-radius:2px}"
-            "</style></head><body><div class='wrap'>"
-            "<p style='margin:0 0 12px'><a class='btn' href='/'>← Voltar ao mercado</a></p>"
-            "<h1>Ferramentas (AFM/Radar adaptadas)</h1>"
-            "<p class='m'>Experimento local. Features inspiradas em AFM, OpenRadar, "
-            "ZQRadar e albion-radar.com. Sem revenda; dados públicos locais.</p>"
-            "<div class='grid'>" + "".join(parts) + "</div></div></body></html>"
-        )
-        return HTMLResponse(html)
+        p = WEB_DIR / "tools.html"
+        if not p.exists():
+            raise HTTPException(status_code=404, detail="tools não encontrado")
+        return HTMLResponse(p.read_text(encoding="utf-8"), headers={"Cache-Control": "no-store"})
 
     @app.post("/api/overlay/state")
     def overlay_state_set(payload: dict[str, Any]) -> dict[str, Any]:
@@ -1344,13 +1297,14 @@ def create_app(
         tax: float = Query(0.08, ge=0.0, le=1.0),
         limit: int = Query(8, ge=1, le=20),
     ) -> dict[str, Any]:
+        from concurrent.futures import ThreadPoolExecutor
+
         default_items = [
             "T4_BAG",
             "T5_BAG",
             "T4_WOOD",
             "T5_WOOD",
             "T6_WOOD",
-            "T7_WOOD",
             "T4_ORE",
             "T5_ORE",
             "T4_HIDE",
@@ -1362,14 +1316,15 @@ def create_app(
         ]
         names = [s.strip() for s in (items.split(",") if items else default_items) if s.strip()]
         names = [n for n in names if ITEM_RE.match(n)][:20]
-        out = []
+        out: list[dict[str, Any]] = []
         stale_any = False
-        for name in names:
+
+        def _one(name: str) -> tuple[bool, dict[str, Any] | None]:
             try:
                 data = aodp.fetch_prices(name)
             except UpstreamError:
-                continue
-            stale_any = stale_any or bool(data.get("stale"))
+                return False, None
+            stale = bool(data.get("stale"))
             rs = flip_routes(data["cities"], tax=tax)
             it = catalog.get(name)
             label = it["name_pt"] if it else name
@@ -1403,28 +1358,32 @@ def create_app(
                     f"Menor venda em {best_ask['city']} por {best_ask['sell_price_min']}s. "
                     "Sem ordem de compra forte."
                 )
-            best_ask_out = (
-                {"city": best_ask["city"], "price": best_ask["sell_price_min"]}
-                if best_ask
-                else None
-            )
-            best_bid_out = (
-                {"city": best_bid["city"], "price": best_bid["buy_price_max"]} if best_bid else None
-            )
-            out.append(
-                {
-                    "item": name,
-                    "name": label,
-                    "tier": tier,
-                    "best_route": top,
-                    "best_ask": best_ask_out,
-                    "best_bid": best_bid_out,
-                    "spread": spread,
-                    "spread_pct": round(spread_pct, 2) if spread_pct is not None else None,
-                    "insight": insight,
-                }
-            )
-        # rank: profitable routes first by profit, then by spread
+            return stale, {
+                "item": name,
+                "name": label,
+                "tier": tier,
+                "best_route": top,
+                "best_ask": (
+                    {"city": best_ask["city"], "price": best_ask["sell_price_min"]}
+                    if best_ask
+                    else None
+                ),
+                "best_bid": (
+                    {"city": best_bid["city"], "price": best_bid["buy_price_max"]}
+                    if best_bid
+                    else None
+                ),
+                "spread": spread,
+                "spread_pct": round(spread_pct, 2) if spread_pct is not None else None,
+                "insight": insight,
+            }
+
+        max_workers = min(4, max(1, len(names)))
+        with ThreadPoolExecutor(max_workers=max_workers) as ex:
+            for stale, row in ex.map(_one, names):
+                stale_any = stale_any or stale
+                if row:
+                    out.append(row)
         out.sort(
             key=lambda x: (
                 1 if x["best_route"] else 0,
