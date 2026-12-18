@@ -85,7 +85,7 @@ function PriceChart({ series, focusCity }) {
     }
   }
   const data = Array.from(rows.values()).sort((a,b)=>a.tms-b.tms)
-  if (!data.length) return <div className="h-[460px] grid place-items-center text-[#848e9c] bg-[#0b0e11] rounded-md border border-[#2b3139]">Sem histórico disponível.</div>
+  if (!data.length) return <div className="h-[460px] grid place-items-center text-[#848e9c] bg-[#0b0e11] rounded-md border border-[#2b3139]">{t('no_history')}</div>
   const vals = data.flatMap(r => base.map(s=>r[s.city]).filter(v=>typeof v==='number' && v>0))
   const min = Math.min(...vals), max = Math.max(...vals), pad=Math.max((max-min)*0.08,1)
   const main = base.find(s=>s.city===focusCity) || base[0]
@@ -115,6 +115,7 @@ function useApi(getter, deps) {
 }
 
 export default function App() {
+  const { t } = useI18n()
   const [route, nav] = useHashRoute()
   const [q, setQ] = useState('')
   const [category, setCategory] = useState('all')
@@ -199,13 +200,13 @@ export default function App() {
               <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mt-4">
                 <Stat label="Ouro" value={goldPrice ? fmtInt(goldPrice) : '—'} sub="silver / ouro" />
                 <Stat label="Itens no catálogo" value={fmtInt(catalog.total||catalog.items?.length||0)} sub="filtrados/local" />
-                <Stat label="Oportunidades" value={fmtInt(opps.length)} sub="rotas detectadas" />
+                <Stat label="{t('opportunities')}" value={fmtInt(opps.length)} sub="rotas detectadas" />
                 <Stat label="Fonte" value="AODP West" sub="atualização por cache" />
               </div>
             </div>
 
             {route.page==='home' && topOpps.length>0 && (
-              <Panel title="Oportunidades" right={<span className="text-xs text-[#848e9c]">maior lucro líquido</span>} className="mb-5" bodyClass="p-4">
+              <Panel title="{t('opportunities')}" right={<span className="text-xs text-[#848e9c]">{t('best_net_profit')}</span>} className="mb-5" bodyClass="p-4">
                 <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
                   {topOpps.map((o)=> <ItemCard key={o.item} item={o} onOpen={onOpen} subtitle={o.best_route ? `${o.best_route.buy_city} → ${o.best_route.sell_city}` : 'spread'} />)}
                 </div>
@@ -217,7 +218,7 @@ export default function App() {
               bodyClass="p-4">
               {loadingHome && !catalog.items?.length ? <div className="text-[#848e9c] p-6">Carregando itens...</div> :
                 (catalog.items?.length ? <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6 gap-3">{catalog.items.map(it => <ItemCard key={it.unique_name} item={it} onOpen={onOpen} />)}</div>
-                : <div className="text-[#848e9c] p-10 text-center">Nenhum item encontrado.</div>)}
+                : <div className="text-[#848e9c] p-10 text-center">{t('no_items')}</div>)}
             </Panel>
           </>)}
 
@@ -254,7 +255,7 @@ function ItemPage({ id, prices, history, histCity, setHistCity, rangeDays, setRa
     <section>
       <div className="mb-4 flex items-center gap-3">
         <button className="inline-flex items-center gap-2 px-3 py-2 rounded-md border border-[#2b3139] bg-[#1e2329] text-sm font-semibold hover:border-[#474d57]" onClick={onBack}><ArrowLeft size={15}/>Voltar</button>
-        <div className="text-sm text-[#848e9c]">Mercado / Item</div>
+        <div className="text-sm text-[#848e9c]">{t('market_item')}</div>
       </div>
 
       <div className="bg-[#181a20] border border-[#2b3139] rounded-lg p-4 mb-4">
@@ -292,7 +293,7 @@ function ItemPage({ id, prices, history, histCity, setHistCity, rangeDays, setRa
       </div>
 
       <div className="grid xl:grid-cols-[minmax(0,1.7fr)_minmax(340px,.9fr)] gap-4">
-        <Panel title="Gráfico de preço" right={
+        <Panel title="{t('chart_price')}" right={
           <div className="flex items-center gap-2 flex-wrap">
             {[1,7,14,30].map(d => <button key={d} onClick={()=>setRangeDays(d)} className={`px-2.5 py-1 rounded text-xs font-bold border ${rangeDays===d?'bg-[#f0b90b] text-[#181a20] border-[#f0b90b]':'bg-[#0b0e11] text-[#848e9c] border-[#2b3139] hover:text-[#eaecef]'}`}>{d}D</button>)}
           </div>
@@ -305,8 +306,8 @@ function ItemPage({ id, prices, history, histCity, setHistCity, rangeDays, setRa
           </div>
         </Panel>
 
-        <Panel title="Livro por cidade" right={<span className="text-xs text-[#848e9c]">ask / bid</span>} bodyClass="p-0">
-          {!prices ? <div className="p-4 text-[#848e9c]">Carregando preços...</div> : (
+        <Panel title="{t('city_book')}" right={<span className="text-xs text-[#848e9c]">ask / bid</span>} bodyClass="p-0">
+          {!prices ? <div className="p-4 text-[#848e9c]">{t('loading_prices')}</div> : (
             <div className="overflow-auto max-h-[520px]">
               <table className="w-full text-sm">
                 <thead className="sticky top-0 bg-[#181a20]">
@@ -367,8 +368,8 @@ function LivePage() {
   return (
     <section>
       <div className="text-[11px] font-bold uppercase tracking-wider text-[#848e9c]">Sistema</div>
-      <h1 className="mt-1 text-2xl md:text-[32px] font-extrabold tracking-tight">Live / Overlay</h1>
-      <p className="mt-1 text-sm text-[#848e9c]">Estado em tempo real enviado pelo overlay do Windows.</p>
+      <h1 className="mt-1 text-2xl md:text-[32px] font-extrabold tracking-tight">{t('live_overlay')}</h1>
+      <p className="mt-1 text-sm text-[#848e9c]">{t('live_sub')}</p>
       {err ? <div className="mt-4 bg-[#2b1215] border border-[#f6465d]/30 text-[#ff8b98] rounded-lg px-4 py-3 text-sm">{err}</div> : null}
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mt-4">
         <Stat label="Status" value={s.status || '—'} sub={s.age!=null ? `há ${Math.round(s.age)}s` : '—'} />
@@ -454,7 +455,7 @@ function ToolsPage({ goldPrice, onOpenItem }) {
   return (
     <section>
       <div className="text-[11px] font-bold uppercase tracking-wider text-[#848e9c]">Ferramentas</div>
-      <h1 className="mt-1 text-2xl md:text-[32px] font-extrabold tracking-tight">Ferramentas de mercado</h1>
+      <h1 className="mt-1 text-2xl md:text-[32px] font-extrabold tracking-tight">{t('tools_title')}</h1>
       <p className="mt-1 text-sm text-[#848e9c]">Calculadora, ouro, top de mercado e watchlist. Tudo no mesmo sistema.</p>
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mt-4">
         <Stat label="Ouro" value={goldPrice?fmtInt(goldPrice):'—'} sub="silver / ouro" />
@@ -534,7 +535,7 @@ function ToolsPage({ goldPrice, onOpenItem }) {
           </div>
         </Panel>
 
-        <Panel title="Alertas de watchlist" right={<GhostBtn onClick={loadAlerts} disabled={busy==='alerts'}>{busy==='alerts'?'...':'Verificar'}</GhostBtn>}>
+        <Panel title="{t('alerts')}" right={<GhostBtn onClick={loadAlerts} disabled={busy==='alerts'}>{busy==='alerts'?'...':'Verificar'}</GhostBtn>}>
           {alerts?.error ? <div className="text-sm text-[#f6465d]">{alerts.error}</div> : null}
           <div className="space-y-1">
             {(alerts?.alerts||[]).slice(0,12).map((a,i)=>(
@@ -548,7 +549,7 @@ function ToolsPage({ goldPrice, onOpenItem }) {
           </div>
         </Panel>
 
-        <Panel title="Intel do jogador" right={<span className="text-xs text-[#848e9c]">/api/player</span>}>
+        <Panel title="{t('player_intel')}" right={<span className="text-xs text-[#848e9c]">/api/player</span>}>
           <div className="grid gap-2">
             <Field label="Nome do jogador"><Inp value={playerName} onChange={e=>setPlayerName(e.target.value)} placeholder="Nome no Albion" /></Field>
             <div className="flex gap-2"><Btn onClick={loadPlayer} disabled={busy==='player'}>{busy==='player'?'...':'Consultar intel'}</Btn><GhostBtn onClick={()=>setPlayer(null)}>Limpar</GhostBtn></div>
@@ -574,7 +575,7 @@ function ToolsPage({ goldPrice, onOpenItem }) {
           </div>
         </Panel>
 
-        <Panel title="Chat / assistente" right={<span className="text-xs text-[#848e9c]">/api/chat</span>}>
+        <Panel title="{t('chat_assistant')}" right={<span className="text-xs text-[#848e9c]">/api/chat</span>}>
           <div className="grid gap-2">
             <Field label="Pergunta"><Inp value={chatMsg} onChange={e=>setChatMsg(e.target.value)} placeholder="Ex: onde vender T4_BAG agora? como funciona farming?" /></Field>
             <div className="flex gap-2"><Btn onClick={sendChat} disabled={busy==='chat'}>{busy==='chat'?'...':'Enviar'}</Btn><GhostBtn onClick={()=>setChatRes(null)}>Limpar</GhostBtn></div>
