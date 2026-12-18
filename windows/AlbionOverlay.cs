@@ -35,6 +35,14 @@ namespace AlbionOverlay
         [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr hWnd, int id);
         [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
 
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+        public static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+        public const uint SWP_NOMOVE = 0x0002;
+        public const uint SWP_NOSIZE = 0x0001;
+        public const uint SWP_NOACTIVATE = 0x0010;
+        public const uint SWP_SHOWWINDOW = 0x0040;
+
         [StructLayout(LayoutKind.Sequential)]
         public struct RECT { public int Left, Top, Right, Bottom; }
         [StructLayout(LayoutKind.Sequential)]
@@ -403,6 +411,17 @@ namespace AlbionOverlay
             Native.SetWindowLong(Handle, Native.GWL_EXSTYLE, ex);
         }
 
+        private void ForceTopMost()
+        {
+            try
+            {
+                Native.SetWindowPos(
+                    Handle, Native.HWND_TOPMOST, 0, 0, 0, 0,
+                    Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
+            }
+            catch { }
+        }
+
         private void SyncWindow()
         {
             IntPtr hwnd = GameFind.Find();
@@ -418,6 +437,7 @@ namespace AlbionOverlay
             if (_visible)
             {
                 if (!Visible) Show();
+                ForceTopMost();
             }
             else if (Visible)
             {

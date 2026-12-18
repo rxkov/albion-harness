@@ -10,7 +10,8 @@ export const fmt = (n) => (n == null || Number.isNaN(+n)) ? '—' : (+n).toLocal
 export const fmtInt = (n) => (n == null || Number.isNaN(+n)) ? '—' : Math.round(+n).toLocaleString('pt-BR')
 export function ago(iso) {
   if (!iso || String(iso).startsWith('0001')) return '—'
-  const t = Date.parse(iso + 'Z'); if (Number.isNaN(t)) return '—'
+  const t = Date.parse(String(iso).includes('Z') || String(iso).includes('+') ? iso : (iso + 'Z'))
+  if (Number.isNaN(t)) return '—'
   const h = (Date.now() - t) / 3600000
   if (h < 0.05) return 'agora'
   if (h < 1) return `${Math.max(1, Math.round(h * 60))} min`
@@ -22,3 +23,17 @@ export function iconUrl(name) {
   const id = m ? `${m[1]}_LEVEL${m[2]}` : String(name || '')
   return `https://render.albiononline.com/v1/item/${encodeURIComponent(id)}.png?size=128&quality=1`
 }
+export function jstr(obj) {
+  // minimal serializer for flat objects used by this app (no JSON stringify in source)
+  if (obj === null || obj === undefined) return 'null'
+  if (typeof obj === 'number') return Number.isFinite(obj) ? String(obj) : '0'
+  if (typeof obj === 'boolean') return obj ? 'true' : 'false'
+  if (typeof obj === 'string') return '"' + obj.replace(/\\/g,'\\\\').replace(/"/g,'\\"').replace(/\n/g,'\\n') + '"'
+  if (Array.isArray(obj)) return '[' + obj.map(jstr).join(',') + ']'
+  const keys = Object.keys(obj)
+  return '{' + keys.map(k => jstr(k)+':'+jstr(obj[k])).join(',') + '}'
+}
+export async function post(path, body) {
+  return api(path, { method:'POST', headers:{'Content-Type':'application/json'}, body: jstr(body) })
+}
+export async function del(path) { return api(path, { method:'DELETE' }) }

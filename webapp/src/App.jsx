@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { ResponsiveContainer, ComposedChart, Area, Bar, XAxis, YAxis, Tooltip, CartesianGrid, ReferenceLine } from 'recharts'
+import { ResponsiveContainer, ComposedChart, Bar, Line, XAxis, YAxis, Tooltip, CartesianGrid, ReferenceLine } from 'recharts'
 import { ArrowLeft, RefreshCw, TrendingUp, TrendingDown, Activity } from 'lucide-react'
 import { Topbar, Sidebar } from './components/Layout'
 import ItemCard from './components/ItemCard'
-import { api, fmt, fmtInt, ago, iconUrl } from './lib/api'
+import { api, fmt, fmtInt, ago, iconUrl, jstr } from './lib/api'
 
 function useHashRoute() {
   const read = () => {
@@ -67,40 +67,41 @@ function fmtAxis(v) {
   return String(Math.round(n))
 }
 
-function PriceChart({ series, city }) {
-  const s = (series||[]).find(x=>x.city===city) || (series||[]).find(x=>x.points?.length) || null
-  const pts = (s?.points||[]).map(p=>({ ...p, tms: Date.parse(String(p.t||'').replace(' ','T')+'Z'), price:+p.price||0, volume:+p.count||0 }))
-    .filter(p=>p.tms && p.price>0)
-  if (!pts.length) return <div className="h-[420px] grid place-items-center text-[#848e9c] bg-[#0b0e11] rounded-md border border-[#2b3139]">Sem histórico para esta cidade.</div>
-  const up = pts[pts.length-1].price >= pts[0].price
-  const color = up ? '#0ecb81' : '#f6465d'
-  const min = Math.min(...pts.map(p=>p.price))
-  const max = Math.max(...pts.map(p=>p.price))
-  const pad = Math.max((max-min)*0.1, 1)
-  const last = pts[pts.length-1].price
+const CITY_COLORS = { 'Caerleon':'#f0b90b','Bridgewatch':'#f59e0b','Martlock':'#3b82f6','Fort Sterling':'#e5e7eb','Thetford':'#a78bfa','Lymhurst':'#0ecb81','Brecilien':'#ec4899','Black Market':'#f6465d' }
+const PICK_CITIES = ['Caerleon','Lymhurst','Bridgewatch','Martlock','Thetford','Fort Sterling','Black Market','Brecilien']
+function PriceChart({ series, focusCity }) {
+  const active = (series||[]).filter(s => (s.points||[]).length)
+  const picked = active.filter(s => PICK_CITIES.includes(s.city))
+  const base = (picked.length?picked:active).slice(0,6)
+  const rows = new Map()
+  for (const s of base) {
+    for (const p of (s.points||[])) {
+      const tms = Date.parse(String(p.t||'').replace(' ','T')+'Z')
+      if (!tms) continue
+      const r = rows.get(tms) || { tms }
+      r[s.city] = +p.price || 0
+      r[`${s.city}__vol`] = +p.count || 0
+      rows.set(tms, r)
+    }
+  }
+  const data = Array.from(rows.values()).sort((a,b)=>a.tms-b.tms)
+  if (!data.length) return <div className="h-[460px] grid place-items-center text-[#848e9c] bg-[#0b0e11] rounded-md border border-[#2b3139]">Sem histórico disponível.</div>
+  const vals = data.flatMap(r => base.map(s=>r[s.city]).filter(v=>typeof v==='number' && v>0))
+  const min = Math.min(...vals), max = Math.max(...vals), pad=Math.max((max-min)*0.08,1)
+  const main = base.find(s=>s.city===focusCity) || base[0]
+  const last = data[data.length-1]?.[main?.city]
   return (
-    <div className="h-[420px] bg-[#0b0e11] rounded-md border border-[#2b3139] p-2">
+    <div className="h-[460px] bg-[#0b0e11] rounded-md border border-[#2b3139] p-2">
       <ResponsiveContainer width="100%" height="100%">
-        <ComposedChart data={pts} margin={{top:12,right:18,left:0,bottom:0}}>
-          <defs>
-            <linearGradient id="gPrice" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={color} stopOpacity={0.28}/>
-              <stop offset="100%" stopColor={color} stopOpacity={0.02}/>
-            </linearGradient>
-          </defs>
+        <ComposedChart data={data} margin={{top:12,right:18,left:0,bottom:0}}>
           <CartesianGrid stroke="#1f252d" strokeDasharray="3 3" vertical={false} />
-          <XAxis dataKey="tms" tickFormatter={(v)=>{const d=new Date(v); return `${String(d.getUTCDate()).padStart(2,'0')}/${String(d.getUTCMonth()+1).padStart(2,'0')}`}} tick={{fill:'#848e9c',fontSize:11}} axisLine={{stroke:'#2b3139'}} tickLine={false} minTickGap={40} />
-          <YAxis yAxisId="price" domain={[Math.floor(min-pad), Math.ceil(max+pad)]} tickFormatter={fmtAxis} tick={{fill:'#848e9c',fontSize:11}} axisLine={false} tickLine={false} width={64} orientation="right" />
-          <YAxis yAxisId="vol" dataKey="volume" orientation="left" hide domain={[0, (dataMax)=>Math.max(dataMax*4, 1)]} />
-          <Tooltip
-            cursor={{stroke:'#474d57', strokeDasharray:'4 4'}}
-            contentStyle={{background:'#1e2329',border:'1px solid #474d57',borderRadius:8,color:'#eaecef',fontSize:12}}
-            labelFormatter={(v)=>fmtTime(new Date(v).toISOString())}
-            formatter={(value,name)=>[fmtInt(value), name==='price'?'Preço':'Volume']}
-          />
-          <ReferenceLine yAxisId="price" y={last} stroke={color} strokeDasharray="4 4" strokeOpacity="0.45" />
-          <Bar yAxisId="vol" dataKey="volume" fill="#2f3942" radius={[2,2,0,0]} isAnimationActive={false} />
-          <Area yAxisId="price" type="monotone" dataKey="price" stroke={color} strokeWidth={2} fill="url(#gPrice)" dot={false} activeDot={{r:3,fill:color,stroke:'#0b0e11',strokeWidth:2}} isAnimationActive={false} />
+          <XAxis dataKey="tms" tickFormatter={(v)=>{const d=new Date(v); return `${String(d.getUTCDate()).padStart(2,'0')}/${String(d.getUTCMonth()+1).padStart(2,'0')} ${String(d.getUTCHours()).padStart(2,'0')}h`}} tick={{fill:'#848e9c',fontSize:11}} axisLine={{stroke:'#2b3139'}} tickLine={false} minTickGap={50} />
+          <YAxis yAxisId="price" domain={[Math.floor(min-pad), Math.ceil(max+pad)]} tickFormatter={fmtAxis} tick={{fill:'#848e9c',fontSize:11}} axisLine={false} tickLine={false} width={72} orientation="right" />
+          <YAxis yAxisId="vol" orientation="left" hide domain={[0,(m)=>Math.max(m*4,1)]} />
+          <Tooltip cursor={{stroke:'#474d57', strokeDasharray:'4 4'}} contentStyle={{background:'#1e2329',border:'1px solid #474d57',borderRadius:8,color:'#eaecef',fontSize:12}} labelFormatter={(v)=>fmtTime(new Date(v).toISOString())} formatter={(value,name)=>[fmtInt(value), String(name).replace('__vol',' vol')]} />
+          {main ? <Bar yAxisId="vol" dataKey={`${main.city}__vol`} fill="#2f3942" radius={[2,2,0,0]} isAnimationActive={false} /> : null}
+          {base.map(s => <Line key={s.city} yAxisId="price" type="monotone" dataKey={s.city} stroke={CITY_COLORS[s.city]||'#9ca3af'} strokeWidth={s.city===main?.city?2.4:1.4} dot={false} activeDot={{r:3}} isAnimationActive={false} connectNulls />)}
+          {last!=null ? <ReferenceLine yAxisId="price" y={last} stroke={CITY_COLORS[main?.city]||'#f0b90b'} strokeDasharray="4 4" strokeOpacity="0.35" /> : null}
         </ComposedChart>
       </ResponsiveContainer>
     </div>
@@ -124,6 +125,7 @@ export default function App() {
   const [prices, setPrices] = useState(null)
   const [history, setHistory] = useState(null)
   const [histCity, setHistCity] = useState('Caerleon')
+  const [rangeDays, setRangeDays] = useState(7)
   const [error, setError] = useState('')
 
   const loadCatalog = async (cat=category, query='') => {
@@ -153,14 +155,15 @@ export default function App() {
     setPrices(null); setHistory(null); setError('')
     const name = route.item
     try {
+      const scale = rangeDays<=1?1:rangeDays<=7?6:24
       const [pr, hi] = await Promise.all([
         api('/api/prices?item='+encodeURIComponent(name)+'&quality=1'),
-        api('/api/history?item='+encodeURIComponent(name)+'&time_scale=6').catch(()=>({series:[]})),
+        api('/api/history?item='+encodeURIComponent(name)+'&time_scale='+scale).catch(()=>({series:[]})),
       ])
       setPrices(pr); setHistory(hi)
       const withPts = (hi.series||[]).find(s=>s.points?.length); if (withPts) setHistCity(withPts.city)
     } catch(e){ setError(String(e.message||e)) }
-  })() },[route.page, route.item])
+  })() },[route.page, route.item, rangeDays])
 
   const onOpen = (id) => nav('item', id)
   const onSearch = async (query) => {
@@ -220,14 +223,14 @@ export default function App() {
 
           {route.page==='tools' && <ToolsPage goldPrice={goldPrice} />}
           {route.page==='live' && <LivePage />}
-          {route.page==='item' && <ItemPage id={route.item} prices={prices} history={history} histCity={histCity} setHistCity={setHistCity} onBack={()=>nav('market')} />}
+          {route.page==='item' && <ItemPage id={route.item} prices={prices} history={history} histCity={histCity} setHistCity={setHistCity} rangeDays={rangeDays} setRangeDays={setRangeDays} onBack={()=>nav('market')} />}
         </main>
       </div>
     </div>
   )
 }
 
-function ItemPage({ id, prices, history, histCity, setHistCity, onBack }) {
+function ItemPage({ id, prices, history, histCity, setHistCity, rangeDays, setRangeDays, onBack }) {
   const rows = (prices?.cities||[]).filter(r=>r.sell_price_min>0 || r.buy_price_max>0)
   const asks = rows.filter(r=>r.sell_price_min>0).sort((a,b)=>a.sell_price_min-b.sell_price_min)
   const bids = rows.filter(r=>r.buy_price_max>0).sort((a,b)=>b.buy_price_max-a.buy_price_max)
@@ -290,17 +293,15 @@ function ItemPage({ id, prices, history, histCity, setHistCity, onBack }) {
 
       <div className="grid xl:grid-cols-[minmax(0,1.7fr)_minmax(340px,.9fr)] gap-4">
         <Panel title="Gráfico de preço" right={
-          <div className="flex items-center gap-2">
-            <select value={chartCity} onChange={e=>setHistCity(e.target.value)} className="bg-[#0b0e11] border border-[#2b3139] text-sm px-3 py-1.5 rounded-md outline-none focus:border-[#f0b90b]/60">
-              {(cities.length?cities:['Caerleon','Bridgewatch','Lymhurst','Martlock','Thetford','Fort Sterling','Black Market','Brecilien']).map(c=> <option key={c} value={c}>{c}</option>)}
-            </select>
+          <div className="flex items-center gap-2 flex-wrap">
+            {[1,7,14,30].map(d => <button key={d} onClick={()=>setRangeDays(d)} className={`px-2.5 py-1 rounded text-xs font-bold border ${rangeDays===d?'bg-[#f0b90b] text-[#181a20] border-[#f0b90b]':'bg-[#0b0e11] text-[#848e9c] border-[#2b3139] hover:text-[#eaecef]'}`}>{d}D</button>)}
           </div>
         } bodyClass="p-3">
-          <PriceChart series={series} city={chartCity} />
-          <div className="mt-3 flex items-center gap-4 text-xs text-[#848e9c]">
-            <span className="inline-flex items-center gap-2"><span className="w-3 h-2 rounded-sm bg-[#2f3942]"></span>Volume</span>
-            <span className="inline-flex items-center gap-2"><span className={`w-3 h-0.5 ${up?'bg-[#0ecb81]':'bg-[#f6465d]'}`}></span>Preço</span>
-            <span className="ml-auto font-mono">{pts.length} pontos</span>
+          <PriceChart series={series} focusCity={chartCity} />
+          <div className="mt-3 flex items-center gap-3 text-xs text-[#848e9c] flex-wrap">
+            <span className="inline-flex items-center gap-2"><span className="w-3 h-2 rounded-sm bg-[#2f3942]"></span>Volume ({chartCity})</span>
+            {(series||[]).filter(s=>(s.points||[]).length).slice(0,6).map(s => <button key={s.city} onClick={()=>setHistCity(s.city)} className={`inline-flex items-center gap-2 ${chartCity===s.city?'text-[#eaecef]':'hover:text-[#eaecef]'}`}><span className="w-3 h-0.5" style={{backgroundColor:CITY_COLORS[s.city]||'#9ca3af'}}></span>{s.city}</button>)}
+            <span className="ml-auto font-mono">{pts.length} pts foco</span>
           </div>
         </Panel>
 
@@ -321,7 +322,7 @@ function ItemPage({ id, prices, history, histCity, setHistCity, onBack }) {
                     const isBestAsk = bestSell && r.city===bestSell.city && r.sell_price_min===bestSell.sell_price_min
                     const isBestBid = bestBuy && r.city===bestBuy.city && r.buy_price_max===bestBuy.buy_price_max
                     return (
-                      <tr key={r.city} className="border-b border-[#1f252c] hover:bg-[#1e2329]">
+                      <tr key={r.city} className={`border-b border-[#1f252c] hover:bg-[#1e2329] cursor-pointer ${chartCity===r.city?'bg-[#1e2329]':''}`} onClick={()=>setHistCity(r.city)}>
                         <td className="px-4 py-2.5 font-medium">{r.city}</td>
                         <td className={`px-4 py-2.5 text-right font-mono ${r.sell_price_min>0?'text-[#f6465d]':'text-[#5e6673]'} ${isBestAsk?'font-bold':''}`}>{r.sell_price_min>0?fmtInt(r.sell_price_min):'—'}</td>
                         <td className={`px-4 py-2.5 text-right font-mono ${r.buy_price_max>0?'text-[#0ecb81]':'text-[#5e6673]'} ${isBestBid?'font-bold':''}`}>{r.buy_price_max>0?fmtInt(r.buy_price_max):'—'}</td>
@@ -420,6 +421,14 @@ function ToolsPage({ goldPrice, onOpenItem }) {
   const [wKind, setWKind] = useState('sell_below')
   const [wThr, setWThr] = useState(1000)
   const [busy, setBusy] = useState('')
+  const [chatMsg, setChatMsg] = useState('')
+  const [chatRes, setChatRes] = useState(null)
+  const [playerName, setPlayerName] = useState('')
+  const [player, setPlayer] = useState(null)
+  const [alerts, setAlerts] = useState(null)
+  const loadAlerts = async ()=>{ setBusy('alerts'); try{ setAlerts(await api('/api/alerts')) } catch(e){ setAlerts({error:String(e.message||e)}) } finally { setBusy('') } }
+  const loadPlayer = async ()=>{ if(!playerName.trim()) return; setBusy('player'); try{ setPlayer(await api('/api/player?name='+encodeURIComponent(playerName))) } catch(e){ setPlayer({error:String(e.message||e)}) } finally { setBusy('') } }
+  const sendChat = async ()=>{ if(!chatMsg.trim()) return; setBusy('chat'); try{ setChatRes(await api('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:jstr({message:chatMsg, thread:'tools', context:{item:marketItem, city:wCity}})})) } catch(e){ setChatRes({error:String(e.message||e)}) } finally { setBusy('') } }
 
   const runFlip = async () => { setBusy('flip'); try { setRes(await api(`/api/calc?kind=flip&buy=${form.buy}&sell=${form.sell}&tax=${form.tax}&setup=${form.setup}`)) } catch(e){ setRes({error:String(e.message||e)}) } finally { setBusy('') } }
   const loadGold = async () => { setBusy('gold'); try { setGold(await api('/api/gold')) } catch(e){ setGold({error:String(e.message||e)}) } finally { setBusy('') } }
@@ -437,7 +446,7 @@ function ToolsPage({ goldPrice, onOpenItem }) {
     } catch(e){ setErrorSafe(setRes, e) } finally { setBusy('') }
   }
   const delWatch = async (name) => { try { await api(`/api/watchlist?item=${encodeURIComponent(name)}`, {method:'DELETE'}); await loadWatch() } catch(e){} }
-  useEffect(()=>{ loadWatch() },[])
+  useEffect(()=>{ loadWatch(); loadGold(); loadAlerts() },[])
   const num = (k) => (e)=>setForm({...form,[k]:+e.target.value||0})
   const profit = res?.result?.profit ?? res?.profit
   const goldPts = (gold?.points||[]).slice(-8).reverse()
@@ -522,6 +531,54 @@ function ToolsPage({ goldPrice, onOpenItem }) {
               </div>
             ))}
             {!watch.length ? <div className="text-sm text-[#848e9c]">Nenhum alerta salvo.</div> : null}
+          </div>
+        </Panel>
+
+        <Panel title="Alertas de watchlist" right={<GhostBtn onClick={loadAlerts} disabled={busy==='alerts'}>{busy==='alerts'?'...':'Verificar'}</GhostBtn>}>
+          {alerts?.error ? <div className="text-sm text-[#f6465d]">{alerts.error}</div> : null}
+          <div className="space-y-1">
+            {(alerts?.alerts||[]).slice(0,12).map((a,i)=>(
+              <div key={i} className="px-3 py-2 rounded bg-[#0b0e11] border border-[#1f252c] text-sm">
+                <div className="font-mono text-[#eaecef]">{a.item} <span className="text-[#848e9c] font-sans">· {a.city}</span></div>
+                <div className="text-[#848e9c]">{a.kind} alvo {fmtInt(a.threshold)} · atual {fmtInt(a.price||a.current||0)}</div>
+              </div>
+            ))}
+            {alerts && !(alerts.alerts||[]).length && !alerts.error ? <div className="text-sm text-[#848e9c]">Nenhum alerta disparado.</div> : null}
+            {!alerts ? <div className="text-sm text-[#848e9c]">Clique em verificar.</div> : null}
+          </div>
+        </Panel>
+
+        <Panel title="Intel do jogador" right={<span className="text-xs text-[#848e9c]">/api/player</span>}>
+          <div className="grid gap-2">
+            <Field label="Nome do jogador"><Inp value={playerName} onChange={e=>setPlayerName(e.target.value)} placeholder="Nome no Albion" /></Field>
+            <div className="flex gap-2"><Btn onClick={loadPlayer} disabled={busy==='player'}>{busy==='player'?'...':'Consultar intel'}</Btn><GhostBtn onClick={()=>setPlayer(null)}>Limpar</GhostBtn></div>
+            {player?.error && <div className="text-sm text-[#f6465d]">{player.error}</div>}
+            {player && !player.error && (
+              <div className="grid sm:grid-cols-2 gap-2 mt-1">
+                {Object.entries(player).map(([k,v]) => {
+                  if (v && typeof v === 'object' && !Array.isArray(v)) {
+                    return <div key={k} className="sm:col-span-2 bg-[#0b0e11] border border-[#2b3139] rounded-md px-3 py-2">
+                      <div className="text-[10px] uppercase tracking-wider text-[#f0b90b] mb-2">{String(k).replace(/_/g,' ')}</div>
+                      <div className="grid sm:grid-cols-2 gap-2">{Object.entries(v).map(([kk,vv])=>(
+                        <div key={kk}><div className="text-[10px] uppercase tracking-wider text-[#848e9c]">{String(kk).replace(/_/g,' ')}</div><div className="text-sm font-mono text-[#eaecef] break-words">{Array.isArray(vv)?vv.join(', '):(vv==null?'—':String(vv))}</div></div>
+                      ))}</div>
+                    </div>
+                  }
+                  return <div key={k} className="bg-[#0b0e11] border border-[#2b3139] rounded-md px-3 py-2">
+                    <div className="text-[10px] uppercase tracking-wider text-[#848e9c]">{String(k).replace(/_/g,' ')}</div>
+                    <div className="text-sm font-mono text-[#eaecef] break-words">{Array.isArray(v)?v.join(', '):(v==null?'—':String(v))}</div>
+                  </div>
+                })}
+              </div>
+            )}
+          </div>
+        </Panel>
+
+        <Panel title="Chat / assistente" right={<span className="text-xs text-[#848e9c]">/api/chat</span>}>
+          <div className="grid gap-2">
+            <Field label="Pergunta"><Inp value={chatMsg} onChange={e=>setChatMsg(e.target.value)} placeholder="Ex: onde vender T4_BAG agora? como funciona farming?" /></Field>
+            <div className="flex gap-2"><Btn onClick={sendChat} disabled={busy==='chat'}>{busy==='chat'?'...':'Enviar'}</Btn><GhostBtn onClick={()=>setChatRes(null)}>Limpar</GhostBtn></div>
+            {chatRes?.error ? <div className="text-sm text-[#f6465d]">{chatRes.error}</div> : chatRes?.answer ? <div className="p-3 rounded-md bg-[#0b0e11] border border-[#2b3139] text-sm whitespace-pre-wrap">{chatRes.answer}</div> : <div className="text-sm text-[#848e9c]">Pergunte sobre preço, rota, flip, black market, farming, crafting, transporte.</div>}
           </div>
         </Panel>
       </div>

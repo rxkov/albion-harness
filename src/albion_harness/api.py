@@ -707,11 +707,13 @@ def create_app(
 
     @app.get("/overlay", response_class=HTMLResponse)
     def overlay() -> HTMLResponse:
-        # keep legacy overlay page for the in-game window; SPA also has /live view
+        # legacy static overlay (in-game window) if present; otherwise SPA
         p = WEB_DIR / "overlay.html"
-        if not p.exists():
-            return HTMLResponse(index_html(), headers={"Cache-Control": "no-store"})
-        return HTMLResponse(p.read_text(encoding="utf-8"), headers={"Cache-Control": "no-store"})
+        if p.exists():
+            return HTMLResponse(
+                p.read_text(encoding="utf-8"), headers={"Cache-Control": "no-store"}
+            )
+        return HTMLResponse(index_html(), headers={"Cache-Control": "no-store"})
 
     @app.get("/api/items", dependencies=[Depends(require_token)])
     def items(
@@ -1157,13 +1159,28 @@ def create_app(
             extra = "Foco: FLIP/ARBITRAGEM (compra->venda, lucro/un, ROI, risco)."
         elif focus == "item":
             extra = "Foco: ITEM (resumo do mercado, spread, melhor ação)."
+        knowledge = (
+            "CONHECIMENTO DO PRODUTO (Albion Free Market / Harness): "
+            "Mercado: ask=menor venda, bid=maior compra, spread=bid-ask por cidade (AODP). "
+            "Flip: comprar barato e vender caro noutra cidade; considerar taxa/setup e volume. "
+            "Black Market (Caerleon): compara preço de cidade vs BM. "
+            "Crafting: custo=materiais+taxa+retorno; lucro=venda-custo-impostos. "
+            "Refining: refino com bônus de cidade/retorno. "
+            "Transmutação: trocar tier/recurso; conferir spread. "
+            "Transporte: mover entre cidades; considerar peso, risco e lucro por viagem. "
+            "Farming: seeds em ilha/farm plot; lucro depende de seed, tempo, foco e preço. "
+            "Island/farm: foco rega seeds e nutre animais. "
+            "Item Power/specs: tier, encantamento, qualidade, mastery/spec. "
+            "Repair/premium/destiny board/watchlist: considerar no custo e planejamento. "
+            "Seja concreto e use números do contexto."
+        )
         system = (
             "Você é o assistente do Albion Harness, terminal de mercado do Albion Online (West). "
             "Responda em português, curto e prático. "
-            "Use SOMENTE o contexto fornecido (preços AODP, rotas de flip, cidade do usuário). "
+            "Use contexto AODP (preços/rotas/cidade) e o conhecimento do produto. "
             "Não invente preços. Se faltar dado, diga claramente. "
             "Dê recomendação objetiva: onde comprar/vender, lucro líquido, spread e riscos "
-            "(dado velho/sem ordem). Formate valores em prata (s). " + extra
+            "(dado velho/sem ordem). Formate valores em prata (s). " + extra + " " + knowledge
         )
         prompt = (
             system

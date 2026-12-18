@@ -1,0 +1,113 @@
+openapi: 3.0.3
+info:
+  title: Albion Harness MVP
+  version: 0.1.0
+paths:
+  /api/health:
+    get:
+      summary: Liveness (no auth)
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: string, enum: [ok]}
+                  version: {type: string}
+  /api/items:
+    get:
+      summary: Search items by PT-BR/EN name or ID
+      security: [{token: []}]
+      parameters:
+        - {name: q, in: query, required: true, schema: {type: string, minLength: 2}}
+        - {name: limit, in: query, schema: {type: integer, default: 25}}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        unique_name: {type: string}
+                        name_pt: {type: string}
+                        name_en: {type: string}
+                        tier: {type: integer}
+                        enchantment: {type: integer}
+                        category: {type: string}
+        '401': {description: unauthorized}
+  /api/prices:
+    get:
+      summary: Prices per city for one item (AODP West, cached)
+      security: [{token: []}]
+      parameters:
+        - {name: item, in: query, required: true, schema: {type: string}}
+        - {name: cities, in: query, schema: {type: string}}
+        - {name: quality, in: query, schema: {type: integer, default: 1}}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  item: {type: string}
+                  stale: {type: boolean}
+                  fetched_at: {type: number}
+                  cities:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        city: {type: string}
+                        quality: {type: integer}
+                        sell_price_min: {type: integer}
+                        buy_price_max: {type: integer}
+                        sell_price_min_date: {type: string}
+                        buy_price_max_date: {type: string}
+                        has_data: {type: boolean}
+        '401': {description: unauthorized}
+        '502': {description: upstream unavailable and no cache}
+  /api/flip:
+    get:
+      summary: Ranked flip routes for one item
+      security: [{token: []}]
+      parameters:
+        - {name: item, in: query, required: true, schema: {type: string}}
+        - {name: tax, in: query, schema: {type: number, default: 0.08}}
+        - {name: extra_cost, in: query, schema: {type: number, default: 0}}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  item: {type: string}
+                  stale: {type: boolean}
+                  reason: {type: string, nullable: true}
+                  routes:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        buy_city: {type: string}
+                        sell_city: {type: string}
+                        buy_price: {type: integer}
+                        sell_price: {type: integer}
+                        net_sell: {type: number}
+                        profit: {type: number}
+                        roi_pct: {type: number, nullable: true}
+        '401': {description: unauthorized}
+components:
+  securitySchemes:
+    token:
+      type: apiKey
+      in: header
+      name: X-Harness-Token
