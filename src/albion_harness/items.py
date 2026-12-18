@@ -302,6 +302,44 @@ def _row_to_dict(row: tuple[Any, ...]) -> dict[str, Any]:
     return dict(zip(keys, row, strict=False))
 
 
+CATEGORY_GROUPS: dict[str, tuple[str, ...]] = {
+    "weapons": (
+        "sword",
+        "dagger",
+        "spear",
+        "axe",
+        "mace",
+        "hammer",
+        "bow",
+        "crossbow",
+        "firestaff",
+        "froststaff",
+        "cursestaff",
+        "holystaff",
+        "naturestaff",
+        "arcanestaff",
+    ),
+    "armor": (
+        "plate_armor",
+        "plate_helmet",
+        "plate_shoes",
+        "leather_armor",
+        "leather_helmet",
+        "leather_shoes",
+        "cloth_armor",
+        "cloth_helmet",
+        "cloth_shoes",
+    ),
+    "offhand": ("torchtype", "shieldtype"),
+    "bags": ("bags",),
+    "capes": ("accessoires_capes_capes",),
+    "resources": ("resources",),
+    "potions": ("potions",),
+    "food": ("food",),
+    "mounts": ("basemounts",),
+}
+
+
 class Catalog:
     def __init__(
         self,
@@ -453,6 +491,53 @@ class Catalog:
 
     def find_by_name(self, q: str, limit: int = 10) -> list[dict[str, Any]]:
         return self.search(q, limit=limit)
+
+    def browse(
+        self,
+        category: str | None = None,
+        tier: int | None = None,
+        enchant: int | None = None,
+        q: str | None = None,
+        limit: int = 500,
+    ) -> dict[str, Any]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if tier is not None:
+            clauses.append("tier = ?")
+            params.append(tier)
+        if enchant is not None:
+            clauses.append("enchantment = ?")
+            params.append(enchant)
+        where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+        with sqlite3.connect(self.path) as conn:
+            rows = conn.execute(
+                "SELECT unique_name, base_name, name_pt, name_en, tier, enchantment, category "
+                "FROM items" + where + " ORDER BY tier, base_name, enchantment",
+                params,
+            ).fetchall()
+        needle = _norm((q or "").strip())
+        cat_groups: dict[str, tuple[str, ...]] = {
+            **CATEGORY_GROUPS,
+            **{name: (name,) for name in {r[6] for r in rows if r[6]}},
+        }
+        counts: dict[str, int] = {"all": 0}
+        filtered: list[dict[str, Any]] = []
+        for r in rows:
+            item = _row_to_dict(r)
+            if needle:
+                hay = _norm(" ".join((r[2] or "", r[3] or "", r[0] or "")))
+                if needle not in hay:
+                    continue
+            counts["all"] += 1
+            for group, cats in CATEGORY_GROUPS.items():
+                if r[6] in cats:
+                    counts[group] = counts.get(group, 0) + 1
+            if category:
+                cats = cat_groups.get(category, (category,))
+                if r[6] not in cats:
+                    continue
+            filtered.append(item)
+        return {"items": filtered[:limit], "total": counts["all"], "counts": counts}
 
 
 def dump_json(obj: Any) -> str:

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Albion Harness <a href="/live" style="font-size:12px;color:#7fd3ff">[LIVE]</a></title>
+<title>Albion Harness · Market Terminal</title>
 <style>
   :root {
     color-scheme: dark;
@@ -400,6 +400,41 @@
   .chat-send:disabled { opacity:.5; }
 
 
+  /* header nav + market browser home */
+  .top-nav { display:flex; gap:6px; align-items:center; margin-left:2px; }
+  .nav-btn { display:inline-flex; align-items:center; padding:7px 11px; border:1px solid var(--line2); border-radius:2px; background:rgba(255,255,255,.03); color:#c9d5e1; font:700 10px var(--mono); letter-spacing:.8px; text-decoration:none; white-space:nowrap; }
+  .nav-btn:hover { border-color:var(--gold); color:var(--gold2); background:rgba(212,168,58,.07); }
+  .nav-btn.active { border-color:rgba(212,168,58,.55); color:var(--gold2); background:rgba(212,168,58,.1); }
+  @media (max-width: 980px) { header.top { flex-wrap:wrap; } .top-nav { order:8; width:100%; } }
+  .brand { text-decoration:none; }
+  body.view-home .side-search { display:none; }
+  body.view-item #market-nav { display:none; }
+  .mkt-cats { display:flex; flex-direction:column; gap:4px; margin-bottom:12px; }
+  .mkt-cat { display:flex; justify-content:space-between; gap:8px; align-items:center; width:100%; padding:8px 10px; border:1px solid #223041; background:#0b1016; color:#c7d2dd; font:700 11px var(--sans); letter-spacing:.4px; border-radius:2px; text-align:left; }
+  .mkt-cat:hover { border-color:#45607a; color:#f0f4f8; }
+  .mkt-cat.active { border-color:rgba(212,168,58,.55); background:rgba(212,168,58,.09); color:var(--gold2); }
+  .mkt-cat .cnt { font:10px var(--mono); color:#7f8c9a; }
+  .mkt-cat.active .cnt { color:var(--gold2); }
+  .market-home { padding:18px; text-align:left; }
+  .mkt-head { display:flex; gap:18px; align-items:flex-start; justify-content:space-between; flex-wrap:wrap; }
+  .mkt-title { margin:6px 0 6px; font:700 26px/1.15 var(--serif); letter-spacing:1.2px; color:#f0f4f8; text-transform:uppercase; display:block; }
+  .mkt-sub { margin:0; color:#9aa8b7; font-size:13px; max-width:640px; line-height:1.6; }
+  .mkt-kpis { display:grid; grid-template-columns:repeat(3, minmax(120px, 1fr)); gap:8px; flex:1 1 360px; max-width:520px; }
+  .mkt-kpis .hero-kpi .v { font-size:18px; }
+  .mkt-browse { margin-top:22px; padding-top:18px; border-top:1px solid #1e2a36; }
+  .mkt-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(132px, 1fr)); gap:10px; margin-top:12px; }
+  .mkt-card { display:flex; flex-direction:column; align-items:center; gap:8px; padding:12px 8px 10px; background:linear-gradient(180deg,#0e151d,#090e13); border:1px solid #1f2b38; border-radius:2px; color:#dfe7ee; text-align:center; transition:transform .12s, border-color .12s, box-shadow .12s; }
+  .mkt-card:hover { transform:translateY(-2px); border-color:rgba(212,168,58,.65); box-shadow:0 8px 22px rgba(0,0,0,.4), 0 0 0 2px rgba(212,168,58,.08); }
+  .mkt-card .mkt-icon-wrap { width:72px; height:72px; display:grid; place-items:center; background:radial-gradient(circle at 50% 40%, rgba(99,179,255,.10), rgba(0,0,0,.35)); border:1px solid #263649; border-radius:2px; }
+  .mkt-card img.mkt-icon { width:60px; height:60px; object-fit:contain; filter:drop-shadow(0 4px 8px rgba(0,0,0,.55)); }
+  .mkt-card .nm { font:700 12px/1.25 var(--sans); color:#eef3f7; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; min-height:30px; }
+  .mkt-card .meta { display:flex; gap:5px; align-items:center; justify-content:center; flex-wrap:wrap; }
+  .mkt-card .id { font:9px var(--mono); color:#6f8091; word-break:break-all; }
+  .mkt-skel { height:150px; background:linear-gradient(90deg,#0a1016 25%,#121a22 50%,#0a1016 75%); background-size:200% 100%; animation:sk 1.2s infinite; border:1px solid #18222d; }
+  .view-bar { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
+  .home-btn { display:inline-flex; align-items:center; gap:8px; padding:9px 13px; border:1px solid rgba(212,168,58,.55); background:rgba(212,168,58,.09); color:var(--gold2); font:700 11px var(--mono); letter-spacing:.6px; border-radius:2px; }
+  .home-btn:hover { background:rgba(212,168,58,.18); border-color:var(--gold2); }
+
   /* scrollbar */
   ::-webkit-scrollbar { width:8px; height:8px; }
   ::-webkit-scrollbar-track { background:#0a0f14; }
@@ -412,7 +447,7 @@
   .insight .namewrap { display:flex; gap:10px; align-items:flex-start; min-width:0; }
 </style>
 </head>
-<body>
+<body class="view-home">
 <header class="top">
   <svg class="crest" viewBox="0 0 34 38" fill="none" aria-hidden="true">
     <path d="M17 1 L32 6 V20 C32 28 25 34 17 37 C9 34 2 28 2 20 V6 Z" fill="#1c150d" stroke="#c9a227" stroke-width="1.6"/>
@@ -429,6 +464,11 @@
   <div class="rule" aria-hidden="true"></div>
   <div class="pill mono">WEST / AMERICAS</div>
   <div class="pill mono" style="color:#7bc25f;border-color:rgba(123,194,95,.35);background:rgba(123,194,95,.07)"><span class="dot ok" style="width:6px;height:6px;margin-right:6px;vertical-align:middle"></span>AO DATA LIVE</div>
+  <nav class="top-nav" aria-label="Navegação principal">
+    <a class="nav-btn active" href="/">MERCADO</a>
+    <a class="nav-btn" href="/tools">FERRAMENTAS</a>
+    <a class="nav-btn" href="/live">LIVE</a>
+  </nav>
   <span class="health"><span id="health-dot" class="dot"></span>API <b id="health">…</b></span>
 </header>
 <div class="mbar" id="mbar">
@@ -449,7 +489,7 @@
 </div>
 <div class="tape" id="tape"><div class="tape-inner" id="tape-inner"><span class="tape-empty">selecione um item para ver o tape de preços</span></div></div>
 
-<div class="wrap">
+<div class="wrap" id="wrap">
   <aside class="side">
     <div class="card" id="token-box">
       <h2>Token de acesso</h2>
@@ -462,10 +502,39 @@
       </div>
     </div>
 
-    <div class="card">
+    <div class="card" id="market-nav">
+      <h2>Navegar no mercado</h2>
+      <div class="mkt-cats" id="mkt-cats"></div>
+      <div class="filter-row"><label>Tier</label></div>
+      <div class="chips" id="mkt-tiers">
+        <button class="chip active" data-tier="">Todos</button>
+        <button class="chip" data-tier="2">T2</button>
+        <button class="chip" data-tier="3">T3</button>
+        <button class="chip" data-tier="4">T4</button>
+        <button class="chip" data-tier="5">T5</button>
+        <button class="chip" data-tier="6">T6</button>
+        <button class="chip" data-tier="7">T7</button>
+        <button class="chip" data-tier="8">T8</button>
+      </div>
+      <div class="filter-row" style="margin-top:10px">
+        <label for="mkt-ench">Encantamento</label>
+        <select id="mkt-ench" style="flex:1">
+          <option value="0" selected>Base (sem encanto)</option>
+          <option value="1">.1</option>
+          <option value="2">.2</option>
+          <option value="3">.3</option>
+          <option value="4">.4</option>
+          <option value="">Todos</option>
+        </select>
+      </div>
+      <div class="table-note" style="margin-top:10px">Clique no ícone de um item para abrir preços, spread, gráfico e rotas.</div>
+    </div>
+
+    <div class="card side-search">
+      <h2>Buscar / trocar item</h2>
       <div class="search-box">
         <svg class="icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input id="q" placeholder="Buscar mercado… (bolsa 2, madeira T4, espada adepto)" autocomplete="off" spellcheck="false">
+        <input id="q" placeholder="Buscar mercado… (bolsa 2, madeira T4)" autocomplete="off" spellcheck="false">
       </div>
       <div class="filters">
         <div class="chips" id="tier-chips">
@@ -499,27 +568,17 @@
   </aside>
 
   <main>
-    <div class="card empty" id="empty">
-      <div class="hero-grid">
-        <div class="hero-main">
-          <div class="eyebrow">ALBION WEST · MARKET INTELLIGENCE</div>
-          <h2 class="big">MARKET<br><span class="gold">TERMINAL</span></h2>
-          <p>Digite um item pelo nome real: <b>bolsa 2</b>, <b>madeira T4</b>, <b>espada larga adepto</b>. O terminal cruza preço, spread, depth e arbitragem.</p>
-          <div class="quick" id="quick">
-            <button data-q="bolsa">Bolsa</button>
-            <button data-q="madeira">Madeira</button>
-            <button data-q="espada">Espada</button>
-            <button data-q="poção">Poção</button>
-            <button data-q="armadura">Armadura</button>
-            <button data-q="minério">Minério</button>
-            <button data-q="couro">Couro</button>
-            <button data-q="montaria">Montaria</button>
-          </div>
+    <div class="card market-home" id="empty">
+      <div class="mkt-head">
+        <div>
+          <div class="eyebrow">ALBION WEST · MERCADO</div>
+          <h2 class="mkt-title">Escolha um item para analisar</h2>
+          <p class="mkt-sub">Clique no ícone do item para ver preços por cidade, spread, gráfico, order book e rotas de flip. Use os filtros da lateral para navegar por categoria, tier e encantamento.</p>
         </div>
-        <div class="hero-side">
-          <div class="hero-kpi"><div class="k">FEED</div><div class="v">AODP WEST</div><div class="s">preços e histórico</div></div>
-          <div class="hero-kpi"><div class="k">MODO</div><div class="v">OVERLAY</div><div class="s">HUD no Windows (click-through)</div></div>
-          <div class="hero-kpi"><div class="k">FOCO</div><div class="v">SPREAD / ARB</div><div class="s">onde comprar e vender</div></div>
+        <div class="mkt-kpis">
+          <div class="hero-kpi"><div class="k">OURO</div><div class="v" id="mkt-gold">—</div><div class="s">AODP West</div></div>
+          <div class="hero-kpi"><div class="k">ITENS</div><div class="v" id="mkt-total">—</div><div class="s">catálogo local</div></div>
+          <div class="hero-kpi"><div class="k">OPORTUNIDADES</div><div class="v" id="mkt-opps">—</div><div class="s">flip/spread ao vivo</div></div>
         </div>
       </div>
 
@@ -539,9 +598,27 @@
         </div>
         <div class="table-note" id="insights-note">Carregando oportunidades (flip/spread) dos itens mais negociados…</div>
       </div>
+
+      <div class="mkt-browse">
+        <div class="insights-head">
+          <div>
+            <div class="eyebrow">CATÁLOGO</div>
+            <h3 id="mkt-heading">Todos os itens</h3>
+          </div>
+          <span class="table-note" id="market-count" style="margin:0">carregando…</span>
+        </div>
+        <div id="market-grid" class="mkt-grid">
+          <div class="mkt-skel"></div><div class="mkt-skel"></div><div class="mkt-skel"></div>
+          <div class="mkt-skel"></div><div class="mkt-skel"></div><div class="mkt-skel"></div>
+        </div>
+      </div>
     </div>
 
     <div id="item-view" class="hidden">
+      <div class="view-bar">
+        <button class="home-btn" id="back-home">← VOLTAR AO MERCADO</button>
+        <span class="table-note" style="margin:0">clique em outro item no mercado ou busque na lateral</span>
+      </div>
       <div class="card">
         <div class="tk-head">
           <div class="names" style="display:flex;gap:14px;align-items:flex-start;">
@@ -795,6 +872,19 @@ function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 function tierBadge(t) { return `<span class="tier t${t}">T${t}</span>`; }
+function itemRenderId(name) {
+  const raw = String(name || "").trim();
+  const m = /^(.*)@(\d+)$/.exec(raw);
+  return m ? `${m[1]}_LEVEL${m[2]}` : raw;
+}
+function qForIcon() { return 1; }
+function iconUrl(name, quality) {
+  return `https://render.albiononline.com/v1/item/${encodeURIComponent(itemRenderId(name))}.png?size=128&quality=${quality || qForIcon(name)}`;
+}
+function iconImg(name, cls, size) {
+  const s = Number(size) || 28;
+  return `<img class="${esc(cls || "ricon")}" src="${esc(iconUrl(name))}" width="${s}" height="${s}" alt="" loading="lazy" decoding="async" onerror="this.style.visibility='hidden'">`;
+}
 function htmlToNode(html) { const d = document.createElement("div"); d.innerHTML = html.trim(); return d.firstChild; }
 
 async function health() {
@@ -858,17 +948,23 @@ async function doSearch(q) {
 }
 
 /* ================= item ================= */
-function selectItem(name) {
+function selectItem(name, itemObj) {
   state.selected = name;
-  localStorage.setItem("harness_item", name);
-  state.item = state.items.find((i) => i.unique_name === name) || state.item;
+  if (itemObj) {
+    state.item = itemObj;
+    state.items = [itemObj];
+  } else {
+    state.item = state.items.find((i) => i.unique_name === name) || state.item;
+  }
   state.chartCity = null;
   state.history = null;
   state.hoverIdx = null;
   renderResults();
+  document.body.classList.remove("view-home");
+  document.body.classList.add("view-item");
   $("empty").classList.add("hidden");
   $("item-view").classList.remove("hidden");
-  $("item-view").scrollIntoView({behavior:"smooth", block:"start"});
+  window.scrollTo({ top: 0, behavior: "smooth" });
   const it = state.item && state.item.unique_name === name ? state.item : null;
   const h = $("item-name");
   h.textContent = it && it.name_pt ? it.name_pt : name;
@@ -1186,7 +1282,7 @@ async function loadOpportunities() {
       const route = r
         ? `<div class="route"><span>${esc(r.buy_city)}</span><span class="arrow">→</span><span>${esc(r.sell_city)}</span><span class="muted">· compra ${fmtNum(r.buy_price)}</span></div>`
         : `<div class="route"><span class="muted">${it.best_ask ? `ask ${esc(it.best_ask.city)} ${fmtNum(it.best_ask.price)}` : "sem ask"}</span></div>`;
-      return `<div class="insight ${good ? "good" : "warn"}" data-item="${esc(it.item)}">
+      return `<div class="insight ${good ? "good" : "warn"}" data-item="${esc(it.item)}" data-name="${esc(it.name || it.item)}" data-tier="${esc(it.tier || "")}">
         <div class="top">
           <div class="namewrap">${iconImg(it.item, "icon", 42)}<div><div class="name">${esc(it.name || it.item)}</div><div class="id">T${it.tier || "?"} · ${esc(it.item)}</div></div></div>
           <div class="metric">${metric}</div>
@@ -1199,10 +1295,17 @@ async function loadOpportunities() {
     box.querySelectorAll(".insight[data-item]").forEach((el) => {
       el.addEventListener("click", () => {
         const name = el.getAttribute("data-item");
-        $("q").value = name;
-        doSearch(name).then(() => selectItem(name));
+        const tier = Number(el.getAttribute("data-tier")) || 0;
+        selectItem(name, {
+          unique_name: name,
+          name_pt: el.getAttribute("data-name") || name,
+          tier,
+          enchantment: 0,
+          category: "",
+        });
       });
     });
+    if ($("mkt-opps")) $("mkt-opps").textContent = String(items.length);
     note.textContent = (data.stale ? "cache desatualizado · " : "") + "Oportunidades calculadas de preços AODP (taxa 8%). Clique para abrir o item.";
   } catch (e) {
     box.innerHTML = `<div class="list-msg bad">${esc(e.message || "erro ao carregar insights")}</div>`;
@@ -1548,7 +1651,7 @@ $("q").addEventListener("keydown", (e) => {
   if (e.key === "Escape") { $("q").value = ""; doSearch(""); $("q").blur(); }
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "/" && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) { e.preventDefault(); $("q").focus(); }
+  if (e.key === "/" && document.body.classList.contains("view-item") && !/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) { e.preventDefault(); $("q").focus(); }
 });
 
 $("tier-chips").addEventListener("click", (e) => {
@@ -1560,12 +1663,112 @@ $("tier-chips").addEventListener("click", (e) => {
 });
 $("ench").addEventListener("change", (e) => { state.ench = e.target.value; renderResults(); });
 
-$("quick").addEventListener("click", (e) => {
-  const b = e.target.closest("button[data-q]");
-  if (!b) return;
-  $("q").value = b.dataset.q;
-  doSearch();
-});
+/* ================= market browser (home) ================= */
+const MARKET_CATS = [
+  ["", "Todos"], ["bags", "Bolsas"], ["capes", "Capas"], ["weapons", "Armas"],
+  ["armor", "Armaduras"], ["offhand", "Escudos & Tochas"], ["resources", "Recursos"],
+  ["potions", "Poções"], ["food", "Comida"], ["mounts", "Montarias"],
+];
+const mkt = { category: "", tier: "", enchant: "0", items: [], seq: 0 };
+
+function renderMarketCats(counts) {
+  const box = $("mkt-cats");
+  if (!box) return;
+  box.innerHTML = MARKET_CATS.map(([key, label]) => {
+    const n = counts ? (key ? counts[key] || 0 : counts.all || 0) : null;
+    return `<button class="mkt-cat${mkt.category === key ? " active" : ""}" data-cat="${key}">
+      <span>${label}</span><span class="cnt">${n == null ? "…" : n}</span></button>`;
+  }).join("");
+}
+function renderMarketGrid() {
+  const box = $("market-grid");
+  const count = $("market-count");
+  const head = $("mkt-heading");
+  if (!box) return;
+  const catLabel = (MARKET_CATS.find(([k]) => k === mkt.category) || ["", "Todos"])[1];
+  const enchLabel = mkt.enchant === "0" ? " · base" : mkt.enchant === "" ? " · todos encantos" : " · ." + mkt.enchant;
+  if (head) head.textContent = catLabel + (mkt.tier ? " · T" + mkt.tier : "") + enchLabel;
+  if (count) count.textContent = `${mkt.items.length} ${mkt.items.length === 1 ? "item" : "itens"}`;
+  if (!mkt.items.length) {
+    box.innerHTML = '<div class="list-msg" style="grid-column:1/-1">Nenhum item encontrado com esses filtros.</div>';
+    return;
+  }
+  box.innerHTML = mkt.items.map((it) => {
+    const e = enchOf(it);
+    return `<button class="mkt-card" data-item="${esc(it.unique_name)}" title="${esc(it.unique_name)}">
+      <span class="mkt-icon-wrap">${iconImg(it.unique_name, "mkt-icon", 60)}</span>
+      <span class="nm">${esc(it.name_pt || it.name_en || it.unique_name)}</span>
+      <span class="meta">${tierBadge(it.tier)}${e ? `<span class="ench">.${e}</span>` : ""}</span>
+      <span class="id">${esc(it.unique_name)}</span>
+    </button>`;
+  }).join("");
+}
+async function loadCatalog() {
+  const seq = ++mkt.seq;
+  const box = $("market-grid");
+  if (box) box.innerHTML = Array.from({length: 8}, () => '<div class="mkt-skel"></div>').join("");
+  const p = new URLSearchParams();
+  if (mkt.category) p.set("category", mkt.category);
+  if (mkt.tier) p.set("tier", mkt.tier);
+  if (mkt.enchant !== "") p.set("enchant", mkt.enchant);
+  p.set("limit", "600");
+  try {
+    const data = await api("/api/catalog?" + p.toString());
+    if (seq !== mkt.seq) return;
+    mkt.items = data.items || [];
+    if ($("mkt-total")) $("mkt-total").textContent = fmtNum(data.total || mkt.items.length);
+    renderMarketCats(data.counts || {});
+    renderMarketGrid();
+  } catch (e) {
+    if (seq !== mkt.seq) return;
+    if (box) box.innerHTML = `<div class="list-msg bad" style="grid-column:1/-1">${esc(e.message || "erro ao carregar catálogo")}</div>`;
+  }
+}
+async function loadGoldKpi() {
+  try {
+    const data = await api("/api/gold");
+    const price = data.latest && data.latest.price;
+    if ($("mkt-gold")) $("mkt-gold").textContent = price ? fmtK(price) : "—";
+  } catch (e) {
+    if ($("mkt-gold")) $("mkt-gold").textContent = "—";
+  }
+}
+function showHome() {
+  document.body.classList.add("view-home");
+  document.body.classList.remove("view-item");
+  $("empty").classList.remove("hidden");
+  $("item-view").classList.add("hidden");
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+(function bindMarket() {
+  const cats = $("mkt-cats");
+  if (cats) cats.addEventListener("click", (e) => {
+    const b = e.target.closest(".mkt-cat");
+    if (!b) return;
+    mkt.category = b.dataset.cat || "";
+    loadCatalog();
+  });
+  const tiers = $("mkt-tiers");
+  if (tiers) tiers.addEventListener("click", (e) => {
+    const b = e.target.closest(".chip");
+    if (!b) return;
+    mkt.tier = b.dataset.tier || "";
+    [...tiers.children].forEach((c) => c.classList.toggle("active", c === b));
+    loadCatalog();
+  });
+  const ench = $("mkt-ench");
+  if (ench) ench.addEventListener("change", (e) => { mkt.enchant = e.target.value; loadCatalog(); });
+  const grid = $("market-grid");
+  if (grid) grid.addEventListener("click", (e) => {
+    const card = e.target.closest(".mkt-card");
+    if (!card) return;
+    const name = card.dataset.item;
+    const it = mkt.items.find((x) => x.unique_name === name);
+    selectItem(name, it || null);
+  });
+  const back = $("back-home");
+  if (back) back.onclick = showHome;
+})();
 
 $("my-city").value = state.city;
 $("my-city").addEventListener("change", (e) => {
@@ -1607,17 +1810,12 @@ function tickClock(){ const el=$("mb-clock"); if(el) el.textContent=new Date().t
 setInterval(tickClock, 1000); tickClock();
 health();
 (function init() {
-  const last = localStorage.getItem("harness_item");
-  if (last) {
-    $("q").value = last;
-    doSearch(last).then(() => {
-      if (state.items.some((i) => i.unique_name === last)) selectItem(last);
-    });
-  } else {
-    loadOpportunities();
-  }
+  localStorage.removeItem("harness_item");
+  document.body.classList.add("view-home");
+  loadCatalog();
+  loadGoldKpi();
+  loadOpportunities();
   const ri = $("refresh-insights"); if (ri) ri.onclick = loadOpportunities;
-  $("q").focus();
 })();
 </script>
 </body>

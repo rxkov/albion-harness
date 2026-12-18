@@ -609,7 +609,11 @@ def create_app(
             ".card{background:#121923;border:1px solid #263241;padding:14px;border-radius:4px}"
             ".card h3{margin:0 0 6px;font-size:14px}.card p{margin:0;color:#93a2b3;font-size:12px}"
             "a{color:#7fd3ff}.tag{margin-top:8px;font:10px ui-monospace,monospace;color:#d4a83a}"
+            ".btn{display:inline-block;padding:8px 12px;border:1px solid rgba(212,168,58,.55);"
+            "background:rgba(212,168,58,.1);color:#f0cc66;text-decoration:none;"
+            "font:700 11px ui-monospace,monospace;letter-spacing:.6px;border-radius:2px}"
             "</style></head><body><div class='wrap'>"
+            "<p style='margin:0 0 12px'><a class='btn' href='/'>← Voltar ao mercado</a></p>"
             "<h1>Ferramentas (AFM/Radar adaptadas)</h1>"
             "<p class='m'>Experimento local. Features inspiradas em AFM, OpenRadar, "
             "ZQRadar e albion-radar.com. Sem revenda; dados públicos locais.</p>"
@@ -731,6 +735,22 @@ def create_app(
         if len(q.strip()) < 2:
             return {"items": []}
         return {"items": catalog.search(q.strip(), limit=limit)}
+
+    @app.get("/api/catalog", dependencies=[Depends(require_token)])
+    def catalog_browse(
+        category: str | None = Query(None),
+        tier: int | None = Query(None, ge=1, le=8),
+        enchant: int | None = Query(None, ge=0, le=4),
+        q: str | None = Query(None),
+        limit: int = Query(600, ge=1, le=1000),
+    ) -> dict[str, Any]:
+        return catalog.browse(
+            category=(category or "").strip() or None,
+            tier=tier,
+            enchant=enchant,
+            q=q,
+            limit=limit,
+        )
 
     @app.get("/api/prices", dependencies=[Depends(require_token)])
     def prices(

@@ -8,6 +8,20 @@ class FakeCatalog:
     def search(self, q, limit=25):
         return []
 
+    def browse(self, category=None, tier=None, enchant=None, q=None, limit=500):
+        items = [
+            {
+                "unique_name": "T4_BAG",
+                "name_pt": "Bolsa do Adepto",
+                "tier": 4,
+                "enchantment": 0,
+                "category": "bags",
+            }
+        ]
+        if category and category != "bags":
+            items = []
+        return {"items": items[:limit], "total": 1, "counts": {"all": 1, "bags": 1}}
+
     def get(self, name):
         return {"unique_name": name, "name_pt": name, "tier": 4}
 
@@ -104,3 +118,14 @@ def test_builds_specs_portfolio_lootlog(tmp_path):
     loot = {"item": "T4_BAG", "qty": 1, "silver": 500}
     assert c.post("/api/lootlog", json=loot).status_code == 200
     assert len(c.get("/api/lootlog").json()["items"]) == 1
+
+
+def test_catalog_browse(tmp_path):
+    c = make_client(tmp_path)
+    r = c.get("/api/catalog", params={"category": "bags", "enchant": 0})
+    assert r.status_code == 200
+    b = r.json()
+    assert b["items"][0]["unique_name"] == "T4_BAG"
+    assert b["counts"]["bags"] == 1
+    r = c.get("/api/catalog", params={"category": "weapons"})
+    assert r.json()["items"] == []

@@ -148,3 +148,36 @@ def test_search_by_id_still_matches_variants(tmp_path):
         "T4_BAG@3",
         "T4_BAG@4",
     ]
+
+
+def test_browse_groups_filters_and_counts(tmp_path):
+    cat = make_catalog(tmp_path)
+    seed(
+        cat,
+        [
+            ("T4_BAG", "T4_BAG", "Bolsa do Adepto", "Adept's Bag", 4, 0, "bags"),
+            ("T4_BAG@1", "T4_BAG", "Bolsa do Adepto", "Adept's Bag", 4, 1, "bags"),
+            ("T4_MAIN_SWORD", "T4_MAIN_SWORD", "Espada Larga", "Broadsword", 4, 0, "sword"),
+            ("T5_MAIN_SWORD", "T5_MAIN_SWORD", "Espada Larga", "Broadsword", 5, 0, "sword"),
+            (
+                "T4_ARMOR_PLATE_SET1",
+                "T4_ARMOR_PLATE_SET1",
+                "Armadura",
+                "Armor",
+                4,
+                0,
+                "plate_armor",
+            ),
+            ("T4_WOOD", "T4_WOOD", "Troncos", "Logs", 4, 0, "resources"),
+        ],
+    )
+    res = cat.browse(category="weapons", tier=4)
+    assert [i["unique_name"] for i in res["items"]] == ["T4_MAIN_SWORD"]
+    assert res["counts"]["weapons"] == 1
+    res = cat.browse(category="bags", enchant=1)
+    assert [i["unique_name"] for i in res["items"]] == ["T4_BAG@1"]
+    res = cat.browse(enchant=0, q="bolsa")
+    assert [i["unique_name"] for i in res["items"]] == ["T4_BAG"]
+    res = cat.browse(category="armor")
+    assert res["items"][0]["unique_name"] == "T4_ARMOR_PLATE_SET1"
+    assert res["counts"]["all"] == 6
