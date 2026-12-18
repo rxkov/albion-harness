@@ -11,3 +11,5 @@ dist/
 .opencode/
 .tmp/
 .specify/
+webapp/node_modules/
+webapp/dist/

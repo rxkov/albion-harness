@@ -58,6 +58,10 @@ def create_app(
     assets = WEB_DIR / "assets"
     if assets.exists():
         app.mount("/assets", StaticFiles(directory=str(assets)), name="assets")
+    dist = WEB_DIR / "dist"
+    dist_assets = dist / "assets"
+    if dist_assets.exists():
+        app.mount("/app/assets", StaticFiles(directory=str(dist_assets)), name="app-assets")
     app.state.overlay_state = {
         "ok": True,
         "ts": 0,
@@ -83,6 +87,9 @@ def create_app(
             raise HTTPException(status_code=401, detail="token inválido")
 
     def index_html() -> str:
+        dist_index = WEB_DIR / "dist" / "index.html"
+        if dist_index.exists():
+            return dist_index.read_text(encoding="utf-8")
         return (WEB_DIR / "index.html").read_text(encoding="utf-8")
 
     @app.get("/api/health")
@@ -91,6 +98,11 @@ def create_app(
 
     @app.get("/", response_class=HTMLResponse)
     def index() -> HTMLResponse:
+        return HTMLResponse(index_html(), headers={"Cache-Control": "no-store"})
+
+    @app.get("/app", response_class=HTMLResponse)
+    @app.get("/app/{rest:path}", response_class=HTMLResponse)
+    def app_index(rest: str = "") -> HTMLResponse:
         return HTMLResponse(index_html(), headers={"Cache-Control": "no-store"})
 
     def _price_item_avg(item_id: str, city: str) -> int:
@@ -301,9 +313,11 @@ def create_app(
             "best_buys": buys[:limit],
         }
 
+    @app.get("/api/calc", dependencies=[Depends(require_token)])
     @app.post("/api/calc", dependencies=[Depends(require_token)])
-    def calc(payload: dict[str, Any]) -> dict[str, Any]:
-        kind = str(payload.get("kind") or "").strip().lower()
+    def calc(request: Request, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        body = payload or {}
+        kind = str(body.get("kind") or request.query_params.get("kind") or "").strip().lower()
         from albion_harness.calculators import (
             craft_profit,
             destiny_board_points,
@@ -317,7 +331,29 @@ def create_app(
             upgrade_cost,
         )
 
-        args = payload.get("args") or {}
+        args = body.get("args") or {}
+        qp = request.query_params
+        if kind == "flip":
+            buy = float(args.get("buy", qp.get("buy", 0)) or 0)
+            sell = float(args.get("sell", qp.get("sell", 0)) or 0)
+            tax = float(args.get("tax", qp.get("tax", 0)) or 0)
+            setup = float(args.get("setup", qp.get("setup", 0)) or 0)
+            # tax/setup come as percent in UI (6.5 => 6.5%)
+            tax_pct = tax / 100.0 if tax > 1 else tax
+            setup_pct = setup / 100.0 if setup > 1 else setup
+            fees = sell * (tax_pct + setup_pct)
+            profit = sell - buy - fees
+            roi = (profit / buy * 100.0) if buy > 0 else None
+            result = {
+                "buy": buy,
+                "sell": sell,
+                "tax_pct": tax_pct,
+                "setup_pct": setup_pct,
+                "fees": round(fees, 2),
+                "profit": round(profit, 2),
+                "roi": round(roi, 4) if roi is not None else None,
+            }
+            return {"ok": True, "kind": kind, "result": result, **result}
         if kind == "craft":
             return {"ok": True, "kind": kind, "result": craft_profit(**args)}
         if kind == "transmute":
@@ -569,10 +605,7 @@ def create_app(
 
     @app.get("/tools", response_class=HTMLResponse)
     def tools_page() -> HTMLResponse:
-        p = WEB_DIR / "tools.html"
-        if not p.exists():
-            raise HTTPException(status_code=404, detail="tools não encontrado")
-        return HTMLResponse(p.read_text(encoding="utf-8"), headers={"Cache-Control": "no-store"})
+        return HTMLResponse(index_html(), headers={"Cache-Control": "no-store"})
 
     @app.post("/api/overlay/state")
     def overlay_state_set(payload: dict[str, Any]) -> dict[str, Any]:

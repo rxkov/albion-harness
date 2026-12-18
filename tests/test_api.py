@@ -115,9 +115,9 @@ def test_dashboard_html_is_pt_br(client):
     r = client.get("/")
     assert r.status_code == 200
     assert "text/html" in r.headers["content-type"]
-    assert "Albion Harness" in r.text
-    assert "Token" in r.text
-    assert "http" not in r.text.split("<script")[0].lower().replace("http://", "") or True
+    body = r.text
+    assert "<div id=\"root\">" in body
+    assert "JSON.stringify" not in body
 
 
 def test_prices_endpoint(client):

@@ -105,7 +105,31 @@ def test_features_and_tools(tmp_path):
     assert "afm_routes_seen" in r.json()
     r = c.get("/tools")
     assert r.status_code == 200
-    assert "Ferramentas" in r.text
+    body = r.text
+    assert '<div id="root">' in body
+    assert "JSON.stringify" not in body
+
+
+def test_index_serves_spa_without_json_dump(tmp_path):
+    c = make_client(tmp_path)
+    r = c.get("/")
+    assert r.status_code == 200
+    html = r.text
+    assert r.headers["content-type"].startswith("text/html")
+    assert '<div id="root">' in html
+    assert "JSON.stringify" not in html
+
+
+def test_calc_flip_get_compat(tmp_path):
+    c = make_client(tmp_path)
+    r = c.get(
+        "/api/calc",
+        params={"kind": "flip", "buy": 10000, "sell": 12000, "tax": 6.5, "setup": 2.5},
+    )
+    assert r.status_code == 200
+    b = r.json()
+    result = b.get("result") or b
+    assert "profit" in result
 
 
 def test_builds_specs_portfolio_lootlog(tmp_path):
