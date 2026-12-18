@@ -131,6 +131,20 @@ def test_calc_flip_get_compat(tmp_path):
     result = b.get("result") or b
     assert "profit" in result
 
+def test_frontend_source_has_no_json_stringify():
+    from pathlib import Path
+    src = Path('webapp/src')
+    if not src.exists():
+        return
+    bad = []
+    for p in src.rglob('*'):
+        if p.is_file() and p.suffix in {'.js', '.jsx', '.ts', '.tsx'}:
+            txt = p.read_text(encoding='utf-8', errors='ignore')
+            if 'JSON.stringify' in txt:
+                bad.append(str(p))
+    assert not bad, bad
+
+
 
 def test_builds_specs_portfolio_lootlog(tmp_path):
     c = make_client(tmp_path)

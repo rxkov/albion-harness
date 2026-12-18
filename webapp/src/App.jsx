@@ -1,4 +1,6 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
+import { ResponsiveContainer, ComposedChart, Area, Bar, XAxis, YAxis, Tooltip, CartesianGrid, ReferenceLine } from 'recharts'
+import { ArrowLeft, RefreshCw, TrendingUp, TrendingDown, Activity } from 'lucide-react'
 import { Topbar, Sidebar } from './components/Layout'
 import ItemCard from './components/ItemCard'
 import { api, fmt, fmtInt, ago, iconUrl } from './lib/api'
@@ -9,15 +11,16 @@ function useHashRoute() {
     const path = h || location.pathname || '/'
     if (path.startsWith('/item/')) return { page: 'item', item: decodeURIComponent(path.slice(6)) }
     if (path.startsWith('/tools')) return { page: 'tools' }
+    if (path.startsWith('/live')) return { page: 'live' }
     if (path.startsWith('/market')) return { page: 'market' }
     return { page: 'home' }
   }
   const [r, setR] = useState(read)
   useEffect(() => {
-    const fn = () => setR(read());
-    window.addEventListener('hashchange', fn);
-    window.addEventListener('popstate', fn);
-    return () => { window.removeEventListener('hashchange', fn); window.removeEventListener('popstate', fn); }
+    const fn = () => setR(read())
+    window.addEventListener('hashchange', fn)
+    window.addEventListener('popstate', fn)
+    return () => { window.removeEventListener('hashchange', fn); window.removeEventListener('popstate', fn) }
   }, [])
   const nav = (page, item) => {
     const next = page==='item' ? `#/item/${encodeURIComponent(item)}` : (page==='home' ? '#/' : `#/${page}`)
@@ -27,41 +30,87 @@ function useHashRoute() {
   return [r, nav]
 }
 
-function Kpi({k,v,s,cls=''}) {
-  return <div className="bg-panel border border-line rounded-xl p-4">
-    <div className="text-[11px] font-bold uppercase tracking-wider text-[#848e9c]">{k}</div>
-    <div className={`mt-2 text-2xl font-extrabold font-mono ${cls}`}>{v}</div>
-    {s ? <div className="mt-1.5 text-xs text-[#848e9c]">{s}</div> : null}
-  </div>
+const CAT_LABEL = {all:'Visão geral',weapons:'Armas',armor:'Armaduras',offhand:'Mão secundária',bags:'Bolsas',capes:'Capas',resources:'Recursos',potions:'Poções',food:'Comida',mounts:'Montarias'}
+
+function Stat({label,value,sub,tone}) {
+  const color = tone==='up'?'text-[#0ecb81]':tone==='down'?'text-[#f6465d]':'text-[#eaecef]'
+  return (
+    <div className="bg-[#181a20] border border-[#2b3139] rounded-lg p-4 min-w-0">
+      <div className="text-[11px] font-semibold uppercase tracking-wider text-[#848e9c]">{label}</div>
+      <div className={`mt-2 text-[22px] leading-none font-bold font-mono ${color}`}>{value}</div>
+      {sub ? <div className="mt-2 text-xs text-[#848e9c] truncate">{sub}</div> : null}
+    </div>
+  )
+}
+
+function Panel({title,right,children,className='',bodyClass='p-4'}) {
+  return (
+    <div className={`bg-[#181a20] border border-[#2b3139] rounded-lg ${className}`}>
+      {(title||right) && <div className="px-4 py-3 border-b border-[#2b3139] flex items-center justify-between gap-3">
+        <div className="text-sm font-bold text-[#eaecef]">{title}</div>{right}
+      </div>}
+      <div className={bodyClass}>{children}</div>
+    </div>
+  )
+}
+
+function fmtTime(t) {
+  if (!t) return '—'
+  const d = new Date(String(t).replace(' ','T') + 'Z')
+  if (Number.isNaN(d.getTime())) return String(t).slice(5,16).replace('T',' ')
+  return d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'}) + ' ' + d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})
+}
+function fmtAxis(v) {
+  const n = +v; if (!Number.isFinite(n)) return ''
+  if (Math.abs(n)>=1000000) return (n/1000000).toFixed(1)+'M'
+  if (Math.abs(n)>=1000) return (n/1000).toFixed(1)+'k'
+  return String(Math.round(n))
 }
 
 function PriceChart({ series, city }) {
   const s = (series||[]).find(x=>x.city===city) || (series||[]).find(x=>x.points?.length) || null
-  const pts = s?.points || []
-  if (!pts.length) return <div className="h-[320px] rounded-xl border border-[#23282f] bg-[#0b0e11] grid place-items-center text-[#848e9c]">Sem histórico de vendas para este item.</div>
-  const W=900,H=320,pad={l:16,r:58,t:14,b:24}, cw=W-pad.l-pad.r, ch=H-pad.t-pad.b
-  const xs = pts.map(p=>Date.parse(String(p.t||'').replace(' ','T')+'Z'))
-  const ys = pts.map(p=>+p.price||0)
-  const minX=Math.min(...xs), maxX=Math.max(...xs)||minX+1
-  let minY=Math.min(...ys), maxY=Math.max(...ys)
-  if (minY===maxY){minY-=1;maxY+=1}
-  const yPad=(maxY-minY)*0.12; minY-=yPad; maxY+=yPad; if (Math.min(...ys)>=0) minY=Math.max(0,minY)
-  const X=t=>pad.l+((t-minX)/(maxX-minX||1))*cw
-  const Y=v=>pad.t+(1-((v-minY)/(maxY-minY||1)))*ch
-  const coords = pts.map((p,i)=>[X(xs[i]),Y(ys[i])])
-  const line = coords.map((c,i)=>`${i?'L':'M'}${c[0].toFixed(1)} ${c[1].toFixed(1)}`).join(' ')
-  const area = `${line} L ${coords.at(-1)[0].toFixed(1)} ${(pad.t+ch).toFixed(1)} L ${coords[0][0].toFixed(1)} ${(pad.t+ch).toFixed(1)} Z`
-  const up = ys.at(-1) >= ys[0]
+  const pts = (s?.points||[]).map(p=>({ ...p, tms: Date.parse(String(p.t||'').replace(' ','T')+'Z'), price:+p.price||0, volume:+p.count||0 }))
+    .filter(p=>p.tms && p.price>0)
+  if (!pts.length) return <div className="h-[420px] grid place-items-center text-[#848e9c] bg-[#0b0e11] rounded-md border border-[#2b3139]">Sem histórico para esta cidade.</div>
+  const up = pts[pts.length-1].price >= pts[0].price
   const color = up ? '#0ecb81' : '#f6465d'
-  return <div className="h-[320px] rounded-xl border border-[#23282f] bg-[#0b0e11] overflow-hidden">
-    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="w-full h-full block">
-      <defs><linearGradient id="ga" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={color} stopOpacity=".28"/><stop offset="100%" stopColor={color} stopOpacity="0"/></linearGradient></defs>
-      {[0,1,2,3,4].map(i=>{ const val=minY+((maxY-minY)*i/4); const y=Y(val); return <g key={i}><line x1={pad.l} x2={pad.l+cw} y1={y} y2={y} stroke="#23282f"/><text x={W-6} y={y+4} fill="#848e9c" fontSize="10" textAnchor="end" fontFamily="ui-monospace,monospace">{fmtInt(val)}</text></g> })}
-      <path d={area} fill="url(#ga)" />
-      <path d={line} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-      {coords.length ? <circle cx={coords.at(-1)[0]} cy={coords.at(-1)[1]} r="3.5" fill={color} /> : null}
-    </svg>
-  </div>
+  const min = Math.min(...pts.map(p=>p.price))
+  const max = Math.max(...pts.map(p=>p.price))
+  const pad = Math.max((max-min)*0.1, 1)
+  const last = pts[pts.length-1].price
+  return (
+    <div className="h-[420px] bg-[#0b0e11] rounded-md border border-[#2b3139] p-2">
+      <ResponsiveContainer width="100%" height="100%">
+        <ComposedChart data={pts} margin={{top:12,right:18,left:0,bottom:0}}>
+          <defs>
+            <linearGradient id="gPrice" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={color} stopOpacity={0.28}/>
+              <stop offset="100%" stopColor={color} stopOpacity={0.02}/>
+            </linearGradient>
+          </defs>
+          <CartesianGrid stroke="#1f252d" strokeDasharray="3 3" vertical={false} />
+          <XAxis dataKey="tms" tickFormatter={(v)=>{const d=new Date(v); return `${String(d.getUTCDate()).padStart(2,'0')}/${String(d.getUTCMonth()+1).padStart(2,'0')}`}} tick={{fill:'#848e9c',fontSize:11}} axisLine={{stroke:'#2b3139'}} tickLine={false} minTickGap={40} />
+          <YAxis yAxisId="price" domain={[Math.floor(min-pad), Math.ceil(max+pad)]} tickFormatter={fmtAxis} tick={{fill:'#848e9c',fontSize:11}} axisLine={false} tickLine={false} width={64} orientation="right" />
+          <YAxis yAxisId="vol" dataKey="volume" orientation="left" hide domain={[0, (dataMax)=>Math.max(dataMax*4, 1)]} />
+          <Tooltip
+            cursor={{stroke:'#474d57', strokeDasharray:'4 4'}}
+            contentStyle={{background:'#1e2329',border:'1px solid #474d57',borderRadius:8,color:'#eaecef',fontSize:12}}
+            labelFormatter={(v)=>fmtTime(new Date(v).toISOString())}
+            formatter={(value,name)=>[fmtInt(value), name==='price'?'Preço':'Volume']}
+          />
+          <ReferenceLine yAxisId="price" y={last} stroke={color} strokeDasharray="4 4" strokeOpacity="0.45" />
+          <Bar yAxisId="vol" dataKey="volume" fill="#2f3942" radius={[2,2,0,0]} isAnimationActive={false} />
+          <Area yAxisId="price" type="monotone" dataKey="price" stroke={color} strokeWidth={2} fill="url(#gPrice)" dot={false} activeDot={{r:3,fill:color,stroke:'#0b0e11',strokeWidth:2}} isAnimationActive={false} />
+        </ComposedChart>
+      </ResponsiveContainer>
+    </div>
+  )
+}
+
+function useApi(getter, deps) {
+  const [state, setState] = useState({loading:true,data:null,error:''})
+  useEffect(()=>{ let on=true; setState(s=>({...s,loading:true,error:''})); Promise.resolve().then(getter).then(d=>on&&setState({loading:false,data:d,error:''})).catch(e=>on&&setState({loading:false,data:null,error:String(e.message||e)})); return ()=>{on=false} }, deps) // eslint-disable-line
+  return state
 }
 
 export default function App() {
@@ -97,7 +146,7 @@ export default function App() {
     } catch(e){ setError(String(e.message||e)) } finally { setLoadingHome(false) }
   })() },[])
 
-  useEffect(()=>{ if(route.page==='home' || route.page==='market') loadCatalog(category,'').catch(()=>{}) },[category])
+  useEffect(()=>{ if(route.page==='home' || route.page==='market') loadCatalog(category,'').catch(e=>setError(String(e.message||e))) },[category])
 
   useEffect(()=>{ (async()=>{
     if (route.page!=='item' || !route.item) return
@@ -124,159 +173,359 @@ export default function App() {
 
   const goldPrice = gold?.latest?.price ?? (gold?.points?.length ? gold.points[gold.points.length-1].price : null)
   const topOpps = opps.slice(0,6)
-  const catLabel = {all:'Destaques',weapons:'Armas',armor:'Armaduras',offhand:'Mão secundária',bags:'Bolsas',capes:'Capas',resources:'Recursos',potions:'Poções',food:'Comida',mounts:'Montarias'}[category]||'Mercado'
+  const catLabel = CAT_LABEL[category] || 'Mercado'
+  const page = route.page==='item' ? 'market' : route.page
 
-  return <div className="min-h-screen bg-bg text-[#eaecef]">
-    <Topbar page={route.page==='item'?'market':route.page} onNav={(p)=>nav(p)} q={q} setQ={setQ} onSearch={onSearch} />
-    <div className="flex">
-      <Sidebar category={category} setCategory={(c)=>{setCategory(c); if(route.page==='item') nav('market')}} counts={catalog.counts} />
-      <main className="flex-1 min-w-0 px-4 md:px-7 py-6 max-w-[1680px]">
-        {error ? <div className="mb-4 bg-panel border border-line rounded-xl p-4 text-[#f6465d]">Erro: {error}</div> : null}
+  return (
+    <div className="min-h-screen bg-[#0b0e11] text-[#eaecef]">
+      <Topbar page={page} onNav={(p)=>nav(p)} q={q} setQ={setQ} onSearch={onSearch} />
+      <div className="flex">
+        <Sidebar category={category} setCategory={(c)=>{setCategory(c); nav('market')}} counts={catalog.counts} page={page} onNav={(p)=>nav(p)} />
+        <main className="flex-1 min-w-0 px-4 md:px-6 py-5 max-w-[1760px]">
+          {error ? <div className="mb-4 bg-[#2b1215] border border-[#f6465d]/30 text-[#ff8b98] rounded-lg px-4 py-3 text-sm">{error}</div> : null}
 
-        {(route.page==='home' || route.page==='market') && (<>
-          <section className="pb-2">
-            <div className="text-gold text-xs font-bold uppercase tracking-wider">Albion West · Mercado</div>
-            <h1 className="mt-2 text-3xl md:text-5xl font-extrabold tracking-tight">{route.page==='home' ? 'Preços e oportunidades' : catLabel}</h1>
-            <p className="mt-2 text-[#848e9c] max-w-3xl">Acompanhe preços por cidade, spread e oportunidades de flip. Clique em um item para abrir o detalhe.</p>
-            <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mt-5">
-              <Kpi k="Ouro" v={goldPrice ? fmtInt(goldPrice) : '—'} s="preço atual (silver)" />
-              <Kpi k="Itens" v={fmtInt(catalog.total||catalog.items?.length||0)} s="no catálogo local" />
-              <Kpi k="Oportunidades" v={fmtInt(opps.length)} s="rotas encontradas" />
-              <Kpi k="Fonte" v="AODP" s="cache local / west" />
-            </div>
-          </section>
-
-          {route.page==='home' && topOpps.length>0 && (
-            <section className="mt-7">
-              <div className="flex items-end justify-between gap-4 mb-3">
-                <div><h2 className="text-2xl font-extrabold">Oportunidades agora</h2><p className="text-sm text-[#848e9c] mt-1">Maior lucro líquido estimado entre cidades.</p></div>
+          {(route.page==='home' || route.page==='market') && (<>
+            <div className="mb-5">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[#848e9c]">Albion West</div>
+              <div className="mt-1 flex items-end justify-between gap-4 flex-wrap">
+                <div>
+                  <h1 className="text-2xl md:text-[32px] font-extrabold tracking-tight">{route.page==='home' ? 'Mercado' : catLabel}</h1>
+                  <p className="mt-1 text-sm text-[#848e9c]">Preços, spread e oportunidades por cidade. Dados AODP (cache local).</p>
+                </div>
               </div>
-              <div className="grid grid-flow-col auto-cols-[220px] gap-3 overflow-auto pb-2">
-                {topOpps.map((o)=> <ItemCard key={o.item} item={o} onOpen={onOpen} subtitle={o.best_route ? `${o.best_route.buy_city} → ${o.best_route.sell_city}` : 'spread'} />)}
-              </div>
-            </section>
-          )}
-
-          <section className="mt-7">
-            <div className="flex items-end justify-between gap-4 mb-3">
-              <div>
-                <h2 className="text-2xl font-extrabold">{route.page==='home' ? (category==='all'?'Explorar mercado':catLabel) : catLabel}</h2>
-                <p className="text-sm text-[#848e9c] mt-1">{catalog.items?.length||0} itens {q?`para "${q}"`:''}</p>
+              <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mt-4">
+                <Stat label="Ouro" value={goldPrice ? fmtInt(goldPrice) : '—'} sub="silver / ouro" />
+                <Stat label="Itens no catálogo" value={fmtInt(catalog.total||catalog.items?.length||0)} sub="filtrados/local" />
+                <Stat label="Oportunidades" value={fmtInt(opps.length)} sub="rotas detectadas" />
+                <Stat label="Fonte" value="AODP West" sub="atualização por cache" />
               </div>
             </div>
-            {loadingHome && !catalog.items?.length ? <div className="text-[#848e9c] p-4">Carregando itens...</div> :
-              (catalog.items?.length ? <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6 gap-3">{catalog.items.map(it => <ItemCard key={it.unique_name} item={it} onOpen={onOpen} />)}</div>
-              : <div className="bg-panel border border-line rounded-xl p-10 text-center text-[#848e9c]">Nenhum item encontrado.</div>)}
-          </section>
-        </>)}
 
-        {route.page==='tools' && <ToolsPage goldPrice={goldPrice} />}
+            {route.page==='home' && topOpps.length>0 && (
+              <Panel title="Oportunidades" right={<span className="text-xs text-[#848e9c]">maior lucro líquido</span>} className="mb-5" bodyClass="p-4">
+                <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+                  {topOpps.map((o)=> <ItemCard key={o.item} item={o} onOpen={onOpen} subtitle={o.best_route ? `${o.best_route.buy_city} → ${o.best_route.sell_city}` : 'spread'} />)}
+                </div>
+              </Panel>
+            )}
 
-        {route.page==='item' && <ItemPage id={route.item} prices={prices} history={history} histCity={histCity} setHistCity={setHistCity} onBack={()=>nav('market')} />}
-      </main>
+            <Panel title={route.page==='home' ? (category==='all'?'Explorar mercado':catLabel) : catLabel}
+              right={<span className="text-xs text-[#848e9c] font-mono">{catalog.items?.length||0} itens</span>}
+              bodyClass="p-4">
+              {loadingHome && !catalog.items?.length ? <div className="text-[#848e9c] p-6">Carregando itens...</div> :
+                (catalog.items?.length ? <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6 gap-3">{catalog.items.map(it => <ItemCard key={it.unique_name} item={it} onOpen={onOpen} />)}</div>
+                : <div className="text-[#848e9c] p-10 text-center">Nenhum item encontrado.</div>)}
+            </Panel>
+          </>)}
+
+          {route.page==='tools' && <ToolsPage goldPrice={goldPrice} />}
+          {route.page==='live' && <LivePage />}
+          {route.page==='item' && <ItemPage id={route.item} prices={prices} history={history} histCity={histCity} setHistCity={setHistCity} onBack={()=>nav('market')} />}
+        </main>
+      </div>
     </div>
-  </div>
+  )
 }
 
 function ItemPage({ id, prices, history, histCity, setHistCity, onBack }) {
   const rows = (prices?.cities||[]).filter(r=>r.sell_price_min>0 || r.buy_price_max>0)
-  const bestSell = rows.filter(r=>r.sell_price_min>0).sort((a,b)=>a.sell_price_min-b.sell_price_min)[0]
-  const bestBuy = rows.filter(r=>r.buy_price_max>0).sort((a,b)=>b.buy_price_max-a.buy_price_max)[0]
+  const asks = rows.filter(r=>r.sell_price_min>0).sort((a,b)=>a.sell_price_min-b.sell_price_min)
+  const bids = rows.filter(r=>r.buy_price_max>0).sort((a,b)=>b.buy_price_max-a.buy_price_max)
+  const bestSell = asks[0]
+  const bestBuy = bids[0]
   const spread = (bestSell && bestBuy) ? (bestBuy.buy_price_max - bestSell.sell_price_min) : null
+  const spreadPct = (bestSell && bestBuy && bestSell.sell_price_min>0) ? ((bestBuy.buy_price_max - bestSell.sell_price_min) / bestSell.sell_price_min * 100) : null
   const name = prices?.name_pt || prices?.name_en || id
   const series = history?.series || []
   const cities = series.filter(s=>s.points?.length).map(s=>s.city)
   const chartCity = cities.includes(histCity) ? histCity : (cities[0] || histCity)
-  return <section>
-    <div className="mb-4"><button className="px-3 py-2 rounded-lg border border-line bg-panel2 text-sm font-semibold hover:border-[#474d57]" onClick={onBack}>← Voltar</button></div>
-    <div className="grid xl:grid-cols-[minmax(0,1.4fr)_minmax(320px,.8fr)] gap-4">
-      <div className="bg-panel border border-line rounded-xl p-4">
-        <div className="flex gap-4 items-center flex-wrap">
-          <img src={iconUrl(id)} alt="" width="56" height="56" className="object-contain" onError={(e)=>{e.currentTarget.style.visibility='hidden'}}/>
-          <div>
-            <div className="text-gold text-xs font-bold uppercase tracking-wider">Item</div>
-            <h2 className="mt-1 text-2xl md:text-3xl font-extrabold">{name}</h2>
-            <div className="text-[#848e9c] text-sm">{id}</div>
-          </div>
-          <div className="ml-auto text-right">
-            <div className="text-xs text-[#848e9c]">Melhor venda (menor ask)</div>
-            <div className="mt-1 text-3xl font-extrabold font-mono">{bestSell ? fmtInt(bestSell.sell_price_min) : '—'}</div>
-            <div className="text-xs text-[#848e9c]">{bestSell ? bestSell.city : 'sem ordens'}</div>
-          </div>
-        </div>
-        <div className="grid sm:grid-cols-2 gap-3 mt-4">
-          <div className="bg-[#12161c] border border-[#23282f] rounded-xl p-3"><div className="text-[11px] font-bold uppercase tracking-wider text-[#848e9c]">Melhor compra (maior bid)</div><div className="mt-2 text-xl font-bold font-mono text-up">{bestBuy ? fmtInt(bestBuy.buy_price_max) : '—'}</div><div className="text-xs text-[#848e9c] mt-1">{bestBuy?bestBuy.city:'—'}</div></div>
-          <div className="bg-[#12161c] border border-[#23282f] rounded-xl p-3"><div className="text-[11px] font-bold uppercase tracking-wider text-[#848e9c]">Spread</div><div className={`mt-2 text-xl font-bold font-mono ${spread!=null&&spread>=0?'text-up':'text-down'}`}>{spread!=null?fmtInt(spread):'—'}</div><div className="text-xs text-[#848e9c] mt-1">{spread!=null?'bid - ask':'—'}</div></div>
-        </div>
-        <div className="mt-4 flex items-center gap-2 flex-wrap">
-          <div className="text-xs font-bold text-[#848e9c]">Histórico:</div>
-          <select value={chartCity} onChange={e=>setHistCity(e.target.value)} className="bg-[#12161c] border border-line text-sm px-3 py-2 rounded-lg">
-            {(cities.length?cities:['Caerleon','Bridgewatch','Lymhurst','Martlock','Thetford','Fort Sterling']).map(c=> <option key={c} value={c}>{c}</option>)}
-          </select>
-        </div>
-        <div className="mt-3"><PriceChart series={series} city={chartCity} /></div>
+  const activeSeries = series.find(s=>s.city===chartCity) || series.find(s=>s.points?.length)
+  const pts = activeSeries?.points || []
+  const last = pts.length ? +pts[pts.length-1].price : (bestSell?.sell_price_min || null)
+  const prev = pts.length>1 ? +pts[0].price : null
+  const change = (last!=null && prev!=null) ? (last-prev) : null
+  const changePct = (change!=null && prev) ? (change/prev*100) : null
+  const up = (change ?? 0) >= 0
+
+  return (
+    <section>
+      <div className="mb-4 flex items-center gap-3">
+        <button className="inline-flex items-center gap-2 px-3 py-2 rounded-md border border-[#2b3139] bg-[#1e2329] text-sm font-semibold hover:border-[#474d57]" onClick={onBack}><ArrowLeft size={15}/>Voltar</button>
+        <div className="text-sm text-[#848e9c]">Mercado / Item</div>
       </div>
-      <div className="bg-panel border border-line rounded-xl p-4">
-        <h3 className="text-sm font-bold text-[#d7dde3] mb-3">Ordens por cidade</h3>
-        {!prices ? <div className="text-[#848e9c] p-2">Carregando preços...</div> : (
-          <div className="overflow-auto max-h-[560px]">
-            <table className="w-full text-sm">
-              <thead><tr className="text-[#848e9c] text-[11px] uppercase tracking-wider border-b border-[#23282f]"><th className="text-left py-2 pr-2">Cidade</th><th className="text-left py-2 pr-2">Sell</th><th className="text-left py-2 pr-2">Buy</th><th className="text-left py-2">Idade</th></tr></thead>
-              <tbody>
-                {(prices.cities||[]).map(r => (
-                  <tr key={r.city} className="border-b border-[#1f252c] hover:bg-[#1e2329]">
-                    <td className="py-2 pr-2">{r.city}</td>
-                    <td className={`py-2 pr-2 font-mono ${r.sell_price_min>0?'text-down':'text-[#5e6673]'}`}>{r.sell_price_min>0?fmtInt(r.sell_price_min):'—'}</td>
-                    <td className={`py-2 pr-2 font-mono ${r.buy_price_max>0?'text-up':'text-[#5e6673]'}`}>{r.buy_price_max>0?fmtInt(r.buy_price_max):'—'}</td>
-                    <td className="py-2 text-[#848e9c]">{ago(r.sell_price_min_date || r.buy_price_max_date)}</td>
+
+      <div className="bg-[#181a20] border border-[#2b3139] rounded-lg p-4 mb-4">
+        <div className="flex gap-4 items-start flex-wrap">
+          <div className="w-14 h-14 rounded-lg bg-[#0b0e11] border border-[#2b3139] grid place-items-center overflow-hidden">
+            <img src={iconUrl(id)} alt="" className="w-12 h-12 object-contain" onError={(e)=>{e.currentTarget.style.display='none'}}/>
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-2xl font-extrabold tracking-tight">{name}</h1>
+              <span className="px-2 py-1 rounded text-[11px] font-mono font-bold bg-[#2b3139] text-[#d1d4dc]">{id}</span>
+            </div>
+            <div className="mt-2 flex items-end gap-3 flex-wrap">
+              <div className="text-3xl font-extrabold font-mono">{last!=null ? fmtInt(last) : '—'}</div>
+              <div className="text-sm text-[#848e9c] pb-1">silver</div>
+              {change!=null && (
+                <div className={`inline-flex items-center gap-1 text-sm font-bold pb-1 ${up?'text-[#0ecb81]':'text-[#f6465d]'}`}>
+                  {up ? <TrendingUp size={15}/> : <TrendingDown size={15}/>}
+                  {up?'+':''}{fmtInt(change)} ({up?'+':''}{fmt(changePct)}%)
+                </div>
+              )}
+              <div className="text-xs text-[#848e9c] pb-1">período selecionado</div>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 xl:grid-cols-6 gap-3 mt-4">
+          <Stat label="Melhor ask" value={bestSell?fmtInt(bestSell.sell_price_min):'—'} sub={bestSell?.city||'—'} tone="down" />
+          <Stat label="Melhor bid" value={bestBuy?fmtInt(bestBuy.buy_price_max):'—'} sub={bestBuy?.city||'—'} tone="up" />
+          <Stat label="Spread" value={spread!=null?fmtInt(spread):'—'} sub={spreadPct!=null?`${fmt(spreadPct)}%`:'—'} tone={spread!=null && spread>=0 ? 'up':'down'} />
+          <Stat label="Cidades c/ ask" value={fmtInt(asks.length)} sub="ordens de venda" />
+          <Stat label="Cidades c/ bid" value={fmtInt(bids.length)} sub="ordens de compra" />
+          <Stat label="Atualização" value={ago(prices?.fetched_at ? new Date(prices.fetched_at*1000).toISOString() : (bestSell?.sell_price_min_date || bestBuy?.buy_price_max_date))} sub={chartCity || '—'} />
+        </div>
+      </div>
+
+      <div className="grid xl:grid-cols-[minmax(0,1.7fr)_minmax(340px,.9fr)] gap-4">
+        <Panel title="Gráfico de preço" right={
+          <div className="flex items-center gap-2">
+            <select value={chartCity} onChange={e=>setHistCity(e.target.value)} className="bg-[#0b0e11] border border-[#2b3139] text-sm px-3 py-1.5 rounded-md outline-none focus:border-[#f0b90b]/60">
+              {(cities.length?cities:['Caerleon','Bridgewatch','Lymhurst','Martlock','Thetford','Fort Sterling','Black Market','Brecilien']).map(c=> <option key={c} value={c}>{c}</option>)}
+            </select>
+          </div>
+        } bodyClass="p-3">
+          <PriceChart series={series} city={chartCity} />
+          <div className="mt-3 flex items-center gap-4 text-xs text-[#848e9c]">
+            <span className="inline-flex items-center gap-2"><span className="w-3 h-2 rounded-sm bg-[#2f3942]"></span>Volume</span>
+            <span className="inline-flex items-center gap-2"><span className={`w-3 h-0.5 ${up?'bg-[#0ecb81]':'bg-[#f6465d]'}`}></span>Preço</span>
+            <span className="ml-auto font-mono">{pts.length} pontos</span>
+          </div>
+        </Panel>
+
+        <Panel title="Livro por cidade" right={<span className="text-xs text-[#848e9c]">ask / bid</span>} bodyClass="p-0">
+          {!prices ? <div className="p-4 text-[#848e9c]">Carregando preços...</div> : (
+            <div className="overflow-auto max-h-[520px]">
+              <table className="w-full text-sm">
+                <thead className="sticky top-0 bg-[#181a20]">
+                  <tr className="text-[#848e9c] text-[11px] uppercase tracking-wider border-b border-[#2b3139]">
+                    <th className="text-left px-4 py-2.5 font-semibold">Cidade</th>
+                    <th className="text-right px-4 py-2.5 font-semibold">Ask</th>
+                    <th className="text-right px-4 py-2.5 font-semibold">Bid</th>
+                    <th className="text-right px-4 py-2.5 font-semibold">Idade</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+                </thead>
+                <tbody>
+                  {(prices.cities||[]).map(r => {
+                    const isBestAsk = bestSell && r.city===bestSell.city && r.sell_price_min===bestSell.sell_price_min
+                    const isBestBid = bestBuy && r.city===bestBuy.city && r.buy_price_max===bestBuy.buy_price_max
+                    return (
+                      <tr key={r.city} className="border-b border-[#1f252c] hover:bg-[#1e2329]">
+                        <td className="px-4 py-2.5 font-medium">{r.city}</td>
+                        <td className={`px-4 py-2.5 text-right font-mono ${r.sell_price_min>0?'text-[#f6465d]':'text-[#5e6673]'} ${isBestAsk?'font-bold':''}`}>{r.sell_price_min>0?fmtInt(r.sell_price_min):'—'}</td>
+                        <td className={`px-4 py-2.5 text-right font-mono ${r.buy_price_max>0?'text-[#0ecb81]':'text-[#5e6673]'} ${isBestBid?'font-bold':''}`}>{r.buy_price_max>0?fmtInt(r.buy_price_max):'—'}</td>
+                        <td className="px-4 py-2.5 text-right text-[#848e9c]">{ago(r.sell_price_min_date || r.buy_price_max_date)}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Panel>
       </div>
-    </div>
-  </section>
+    </section>
+  )
 }
 
-function ToolsPage({ goldPrice }) {
+function Field({label,children}){ return <label className="block"><div className="text-[11px] font-semibold uppercase tracking-wider text-[#848e9c] mb-2">{label}</div>{children}</label> }
+function Inp(props){ return <input {...props} className={"w-full bg-[#0b0e11] border border-[#2b3139] rounded-md px-3 py-2 text-sm outline-none focus:border-[#f0b90b]/60 "+(props.className||'')} /> }
+function Btn({children,className='',...props}){ return <button {...props} className={"px-3 py-2 rounded-md bg-[#f0b90b] text-[#181a20] text-sm font-bold hover:brightness-105 disabled:opacity-50 "+className}>{children}</button> }
+function GhostBtn({children,className='',...props}){ return <button {...props} className={"px-3 py-2 rounded-md border border-[#2b3139] bg-[#1e2329] text-sm font-semibold hover:border-[#474d57] "+className}>{children}</button> }
+function Result({value}) {
+  if (value == null) return <div className="mt-3 text-sm text-[#5e6673]">Sem resultado ainda.</div>
+  if (typeof value === 'string') return <div className="mt-3 text-sm text-[#eaecef] whitespace-pre-wrap">{value}</div>
+  const entries = Object.entries(value)
+  return <div className="mt-3 grid sm:grid-cols-2 gap-2">
+    {entries.map(([k,v]) => (
+      <div key={k} className="bg-[#0b0e11] border border-[#2b3139] rounded-md px-3 py-2">
+        <div className="text-[10px] uppercase tracking-wider text-[#848e9c]">{k.replace(/_/g,' ')}</div>
+        <div className="mt-1 text-sm font-mono text-[#eaecef]">{typeof v === 'number' ? fmt(v) : (v==null?'—':String(v))}</div>
+      </div>
+    ))}
+  </div>
+}
+
+function LivePage() {
+  const [state, setState] = useState(null)
+  const [err, setErr] = useState('')
+  const load = async () => { try { setState(await api('/api/overlay/state')); setErr('') } catch(e){ setErr(String(e.message||e)) } }
+  useEffect(()=>{ load(); const t=setInterval(load, 2000); return ()=>clearInterval(t) },[])
+  const s = state || {}
+  return (
+    <section>
+      <div className="text-[11px] font-bold uppercase tracking-wider text-[#848e9c]">Sistema</div>
+      <h1 className="mt-1 text-2xl md:text-[32px] font-extrabold tracking-tight">Live / Overlay</h1>
+      <p className="mt-1 text-sm text-[#848e9c]">Estado em tempo real enviado pelo overlay do Windows.</p>
+      {err ? <div className="mt-4 bg-[#2b1215] border border-[#f6465d]/30 text-[#ff8b98] rounded-lg px-4 py-3 text-sm">{err}</div> : null}
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mt-4">
+        <Stat label="Status" value={s.status || '—'} sub={s.age!=null ? `há ${Math.round(s.age)}s` : '—'} />
+        <Stat label="Cidade" value={s.city || '—'} sub="detectada" />
+        <Stat label="Item" value={s.item || '—'} sub="detectado" />
+        <Stat label="Linhas OCR" value={fmtInt((s.lines||[]).length)} sub="última captura" />
+      </div>
+      <div className="grid xl:grid-cols-2 gap-4 mt-4">
+        <Panel title="Estado atual" right={<GhostBtn onClick={load}><RefreshCw size={14} className="inline mr-1"/>Atualizar</GhostBtn>}>
+          <div className="grid sm:grid-cols-2 gap-2">
+            {[
+              ['player', s.player_name || s.player || '—'],
+              ['guilda', s.guild || '—'],
+              ['mapa', s.map || s.zone || '—'],
+              ['UI aberta', s.open_ui || s.ui || '—'],
+              ['IP', s.ip || '—'],
+              ['loot', s.loot_value || '—'],
+            ].map(([k,v])=> (
+              <div key={k} className="bg-[#0b0e11] border border-[#2b3139] rounded-md px-3 py-2">
+                <div className="text-[10px] uppercase tracking-wider text-[#848e9c]">{k}</div>
+                <div className="mt-1 text-sm font-mono text-[#eaecef]">{String(v||'—')}</div>
+              </div>
+            ))}
+          </div>
+          {s.advice ? <div className="mt-3 p-3 rounded-md bg-[#0ecb81]/8 border border-[#0ecb81]/20 text-sm text-[#d7f7ea]"><span className="font-bold text-[#0ecb81]">Advice: </span>{s.advice}</div> : null}
+        </Panel>
+        <Panel title="OCR (últimas linhas)">
+          <div className="max-h-[360px] overflow-auto space-y-1 font-mono text-xs">
+            {(s.lines||[]).slice(0,60).map((l,i)=>{
+              const text = typeof l === 'string' ? l : (l.text || l.line || '')
+              return <div key={i} className="px-2 py-1.5 rounded bg-[#0b0e11] border border-[#1f252c] text-[#cfd6de]">{text || '—'}</div>
+            })}
+            {!(s.lines||[]).length ? <div className="text-[#848e9c]">Sem linhas ainda.</div> : null}
+          </div>
+        </Panel>
+      </div>
+    </section>
+  )
+}
+
+function ToolsPage({ goldPrice, onOpenItem }) {
   const [form, setForm] = useState({buy:10000,sell:12000,tax:6.5,setup:2.5})
   const [res, setRes] = useState(null)
-  const run = async () => { try { setRes(await api(`/api/calc?kind=flip&buy=${form.buy}&sell=${form.sell}&tax=${form.tax}&setup=${form.setup}`)) } catch(e){ setRes({error:String(e.message||e)}) } }
+  const [gold, setGold] = useState(null)
+  const [marketItem, setMarketItem] = useState('T4_BAG')
+  const [market, setMarket] = useState(null)
+  const [watch, setWatch] = useState([])
+  const [wItem, setWItem] = useState('T4_BAG')
+  const [wCity, setWCity] = useState('Lymhurst')
+  const [wKind, setWKind] = useState('sell_below')
+  const [wThr, setWThr] = useState(1000)
+  const [busy, setBusy] = useState('')
+
+  const runFlip = async () => { setBusy('flip'); try { setRes(await api(`/api/calc?kind=flip&buy=${form.buy}&sell=${form.sell}&tax=${form.tax}&setup=${form.setup}`)) } catch(e){ setRes({error:String(e.message||e)}) } finally { setBusy('') } }
+  const loadGold = async () => { setBusy('gold'); try { setGold(await api('/api/gold')) } catch(e){ setGold({error:String(e.message||e)}) } finally { setBusy('') } }
+  const loadMarket = async () => { setBusy('market'); try { setMarket(await api(`/api/market/top?item=${encodeURIComponent(marketItem)}`)) } catch(e){ setMarket({error:String(e.message||e)}) } finally { setBusy('') } }
+  const loadWatch = async () => { try { const d=await api('/api/watchlist'); setWatch(d.items||[]) } catch(e){} }
+  const addWatch = async () => {
+    setBusy('watch')
+    try {
+      const body = `{"item":"${String(wItem).replace(/"/g,'')}",`+
+        `"city":"${String(wCity).replace(/"/g,'')}",`+
+        `"kind":"${String(wKind).replace(/"/g,'')}",`+
+        `"threshold":${Number(wThr)||0}}`
+      await api('/api/watchlist', {method:'POST', headers:{'Content-Type':'application/json'}, body})
+      await loadWatch()
+    } catch(e){ setErrorSafe(setRes, e) } finally { setBusy('') }
+  }
+  const delWatch = async (name) => { try { await api(`/api/watchlist?item=${encodeURIComponent(name)}`, {method:'DELETE'}); await loadWatch() } catch(e){} }
+  useEffect(()=>{ loadWatch() },[])
   const num = (k) => (e)=>setForm({...form,[k]:+e.target.value||0})
-  const inp = "mt-2 w-full bg-[#0b0e11] border border-line rounded-lg px-3 py-2 outline-none focus:border-[#474d57]"
-  return <section>
-    <div className="text-gold text-xs font-bold uppercase tracking-wider">Ferramentas</div>
-    <h1 className="mt-2 text-3xl md:text-5xl font-extrabold tracking-tight">Calculadoras</h1>
-    <p className="mt-2 text-[#848e9c] max-w-3xl">Ferramentas práticas no mesmo contexto do mercado.</p>
-    <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mt-5">
-      <Kpi k="Ouro" v={goldPrice?fmtInt(goldPrice):'—'} s="silver" />
-      <Kpi k="Taxa padrão" v={`${form.tax}%`} s="order tax" />
-      <Kpi k="Setup" v={`${form.setup}%`} s="setup fee" />
-      <Kpi k="Modo" v="Manual" s="cálculo local" />
-    </div>
-    <div className="grid xl:grid-cols-[minmax(0,1.2fr)_minmax(320px,.8fr)] gap-4 mt-5">
-      <div className="bg-panel border border-line rounded-xl p-4">
-        <h3 className="font-bold mb-3">Calculadora de flip</h3>
-        <div className="grid sm:grid-cols-2 gap-3">
-          <label className="bg-[#12161c] border border-[#23282f] rounded-xl p-3 text-[11px] font-bold uppercase tracking-wider text-[#848e9c]">Compra<input className={inp} value={form.buy} onChange={num('buy')} /></label>
-          <label className="bg-[#12161c] border border-[#23282f] rounded-xl p-3 text-[11px] font-bold uppercase tracking-wider text-[#848e9c]">Venda<input className={inp} value={form.sell} onChange={num('sell')} /></label>
-          <label className="bg-[#12161c] border border-[#23282f] rounded-xl p-3 text-[11px] font-bold uppercase tracking-wider text-[#848e9c]">Taxa %<input className={inp} value={form.tax} onChange={num('tax')} /></label>
-          <label className="bg-[#12161c] border border-[#23282f] rounded-xl p-3 text-[11px] font-bold uppercase tracking-wider text-[#848e9c]">Setup %<input className={inp} value={form.setup} onChange={num('setup')} /></label>
-        </div>
-        <button onClick={run} className="mt-4 px-4 py-2 rounded-lg bg-gold text-[#181a20] font-bold hover:brightness-105">Calcular</button>
+  const profit = res?.result?.profit ?? res?.profit
+  const goldPts = (gold?.points||[]).slice(-8).reverse()
+
+  return (
+    <section>
+      <div className="text-[11px] font-bold uppercase tracking-wider text-[#848e9c]">Ferramentas</div>
+      <h1 className="mt-1 text-2xl md:text-[32px] font-extrabold tracking-tight">Ferramentas de mercado</h1>
+      <p className="mt-1 text-sm text-[#848e9c]">Calculadora, ouro, top de mercado e watchlist. Tudo no mesmo sistema.</p>
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mt-4">
+        <Stat label="Ouro" value={goldPrice?fmtInt(goldPrice):'—'} sub="silver / ouro" />
+        <Stat label="Taxa" value={`${form.tax}%`} sub="order tax" />
+        <Stat label="Setup" value={`${form.setup}%`} sub="setup fee" />
+        <Stat label="Modo" value="Local" sub="cálculo no harness" />
       </div>
-      <div className="bg-panel border border-line rounded-xl p-4">
-        <h3 className="font-bold mb-3">Resultado</h3>
-        {res?.error ? <div className="text-[#f6465d]">{res.error}</div> : <>
-          <div className="bg-[#12161c] border border-[#23282f] rounded-xl p-3"><div className="text-[11px] font-bold uppercase tracking-wider text-[#848e9c]">Lucro</div><div className={`mt-2 text-2xl font-extrabold font-mono ${ (res?.profit??0) >= 0 ? 'text-up':'text-down'}`}>{res?.profit!=null?fmtInt(res.profit):'—'}</div></div>
-          <div className="grid grid-cols-2 gap-3 mt-3">
-            <div className="bg-[#12161c] border border-[#23282f] rounded-xl p-3"><div className="text-[11px] font-bold uppercase tracking-wider text-[#848e9c]">ROI</div><div className="mt-2 text-xl font-bold font-mono">{res?.roi!=null?`${fmt(res.roi)}%`:'—'}</div></div>
-            <div className="bg-[#12161c] border border-[#23282f] rounded-xl p-3"><div className="text-[11px] font-bold uppercase tracking-wider text-[#848e9c]">Taxas</div><div className="mt-2 text-xl font-bold font-mono">{res?.fees!=null?fmtInt(res.fees):'—'}</div></div>
+
+      <div className="grid xl:grid-cols-2 gap-4 mt-4">
+        <Panel title="Calculadora de flip" right={<span className="text-xs text-[#848e9c]">lucro líquido</span>}>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <Field label="Preço de compra"><Inp value={form.buy} onChange={num('buy')} type="number" /></Field>
+            <Field label="Preço de venda"><Inp value={form.sell} onChange={num('sell')} type="number" /></Field>
+            <Field label="Taxa %"><Inp value={form.tax} onChange={num('tax')} type="number" step="0.1" /></Field>
+            <Field label="Setup %"><Inp value={form.setup} onChange={num('setup')} type="number" step="0.1" /></Field>
           </div>
-        </>}
+          <div className="mt-3 flex items-center gap-3"><Btn onClick={runFlip} disabled={busy==='flip'}>{busy==='flip'?'Calculando...':'Calcular'}</Btn>
+            {res && !res.error ? <span className={`text-sm font-bold font-mono ${profit>=0?'text-[#0ecb81]':'text-[#f6465d]'}`}>Lucro: {fmtInt(profit)}</span> : null}
+          </div>
+          {res?.error ? <div className="mt-3 text-sm text-[#f6465d]">{res.error}</div> : <Result value={res?.result || null} />}
+        </Panel>
+
+        <Panel title="Ouro (AODP)" right={<GhostBtn onClick={loadGold} disabled={busy==='gold'}>{busy==='gold'?'...':'Carregar'}</GhostBtn>}>
+          {gold?.error ? <div className="text-sm text-[#f6465d]">{gold.error}</div> : null}
+          {gold?.latest ? <div className="mb-3 text-2xl font-extrabold font-mono">{fmtInt(gold.latest.price)} <span className="text-sm text-[#848e9c] font-sans">silver</span></div> : <div className="text-sm text-[#848e9c] mb-3">Carregue para ver histórico.</div>}
+          <div className="space-y-1">
+            {goldPts.map((p,i)=> (
+              <div key={i} className="flex items-center justify-between text-sm px-3 py-2 rounded bg-[#0b0e11] border border-[#1f252c]">
+                <span className="text-[#848e9c]">{fmtTime(p.t || p.time)}</span>
+                <span className="font-mono text-[#eaecef]">{fmtInt(p.price)}</span>
+              </div>
+            ))}
+          </div>
+        </Panel>
+
+        <Panel title="Top mercado por item" right={<GhostBtn onClick={loadMarket} disabled={busy==='market'}>{busy==='market'?'...':'Buscar'}</GhostBtn>}>
+          <div className="flex gap-2">
+            <Inp value={marketItem} onChange={e=>setMarketItem(e.target.value.toUpperCase())} placeholder="T4_BAG" />
+            <GhostBtn onClick={()=>onOpenItem(marketItem)}>Abrir item</GhostBtn>
+          </div>
+          {market?.error ? <div className="mt-3 text-sm text-[#f6465d]">{market.error}</div> : null}
+          {market ? (
+            <div className="grid sm:grid-cols-2 gap-3 mt-3">
+              <div>
+                <div className="text-[11px] uppercase tracking-wider text-[#848e9c] mb-2">Menores asks</div>
+                <div className="space-y-1">{(market.best_sells||[]).slice(0,5).map((r,i)=>(<div key={i} className="flex justify-between px-3 py-2 rounded bg-[#0b0e11] border border-[#1f252c] text-sm"><span>{r.city}</span><span className="font-mono text-[#f6465d]">{fmtInt(r.sell_price_min)}</span></div>))}</div>
+              </div>
+              <div>
+                <div className="text-[11px] uppercase tracking-wider text-[#848e9c] mb-2">Maiores bids</div>
+                <div className="space-y-1">{(market.best_buys||[]).slice(0,5).map((r,i)=>(<div key={i} className="flex justify-between px-3 py-2 rounded bg-[#0b0e11] border border-[#1f252c] text-sm"><span>{r.city}</span><span className="font-mono text-[#0ecb81]">{fmtInt(r.buy_price_max)}</span></div>))}</div>
+              </div>
+            </div>
+          ) : <div className="mt-3 text-sm text-[#848e9c]">Busque um item para ver melhores ordens.</div>}
+        </Panel>
+
+        <Panel title="Watchlist" right={<GhostBtn onClick={loadWatch}>Atualizar</GhostBtn>}>
+          <div className="grid sm:grid-cols-2 gap-2">
+            <Field label="Item"><Inp value={wItem} onChange={e=>setWItem(e.target.value.toUpperCase())} /></Field>
+            <Field label="Cidade"><Inp value={wCity} onChange={e=>setWCity(e.target.value)} /></Field>
+            <Field label="Tipo">
+              <select value={wKind} onChange={e=>setWKind(e.target.value)} className="w-full bg-[#0b0e11] border border-[#2b3139] rounded-md px-3 py-2 text-sm">
+                <option value="sell_below">sell_below</option>
+                <option value="buy_above">buy_above</option>
+              </select>
+            </Field>
+            <Field label="Preço alvo"><Inp value={wThr} onChange={e=>setWThr(e.target.value)} type="number" /></Field>
+          </div>
+          <div className="mt-3"><Btn onClick={addWatch} disabled={busy==='watch'}>Adicionar</Btn></div>
+          <div className="mt-3 space-y-1">
+            {watch.map((w,i)=>(
+              <div key={i} className="flex items-center justify-between gap-2 px-3 py-2 rounded bg-[#0b0e11] border border-[#1f252c] text-sm">
+                <div className="min-w-0"><span className="font-mono text-[#eaecef]">{w.item}</span> <span className="text-[#848e9c]">{w.city} · {w.kind} · {fmtInt(w.threshold)}</span></div>
+                <button onClick={()=>delWatch(w.item)} className="text-[#848e9c] hover:text-[#f6465d] text-xs">remover</button>
+              </div>
+            ))}
+            {!watch.length ? <div className="text-sm text-[#848e9c]">Nenhum alerta salvo.</div> : null}
+          </div>
+        </Panel>
       </div>
-    </div>
-  </section>
+    </section>
+  )
 }
+function setErrorSafe(setter, e){ setter({error:String(e.message||e)}) }

@@ -703,14 +703,14 @@ def create_app(
 
     @app.get("/live", response_class=HTMLResponse)
     def live() -> HTMLResponse:
-        html = (WEB_DIR / "live.html").read_text()
-        return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+        return HTMLResponse(index_html(), headers={"Cache-Control": "no-store"})
 
     @app.get("/overlay", response_class=HTMLResponse)
     def overlay() -> HTMLResponse:
+        # keep legacy overlay page for the in-game window; SPA also has /live view
         p = WEB_DIR / "overlay.html"
         if not p.exists():
-            raise HTTPException(status_code=404, detail="overlay não encontrado")
+            return HTMLResponse(index_html(), headers={"Cache-Control": "no-store"})
         return HTMLResponse(p.read_text(encoding="utf-8"), headers={"Cache-Control": "no-store"})
 
     @app.get("/api/items", dependencies=[Depends(require_token)])

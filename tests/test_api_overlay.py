@@ -109,7 +109,7 @@ def test_overlay_pages(tmp_path):
     client = TestClient(make_app(tmp_path))
     live = client.get("/live")
     assert live.status_code == 200
-    assert "LIVE OVERLAY" in live.text
+    assert '<div id="root">' in live.text
     ov = client.get("/overlay")
     assert ov.status_code == 200
     assert "text/html" in ov.headers["content-type"]
