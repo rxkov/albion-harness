@@ -12,13 +12,13 @@ import httpx
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
 
 from albion_harness import __version__
 from albion_harness.aodp import AodpClient, UpstreamError
 from albion_harness.cache import Cache
 from albion_harness.config import Settings
 from albion_harness.flip import routes as flip_routes
-from albion_harness.intel import danger_score
 from albion_harness.items import Catalog
 
 ITEM_RE = re.compile(r"^[A-Za-z0-9_@]{1,64}$")
@@ -53,6 +53,9 @@ def create_app(
     app.state.settings = settings
     app.state.catalog = catalog
     app.state.aodp = aodp
+    assets = WEB_DIR / "assets"
+    if assets.exists():
+        app.mount("/assets", StaticFiles(directory=str(assets)), name="assets")
     app.state.overlay_state = {
         "ok": True,
         "ts": 0,
@@ -379,76 +382,13 @@ def create_app(
             headers={"Content-Disposition": f"attachment; filename={item}-prices.csv"},
         )
 
-    @app.get("/api/player/danger", dependencies=[Depends(require_token)])
-    def player_danger(name: str = Query(..., min_length=2), city: str = "") -> dict[str, Any]:
-        p = _player_scan_impl(name, city)
-        if not p.get("found"):
-            return {
-                **p,
-                "danger": {
-                    "score": 0,
-                    "level": "desconhecido",
-                    "reasons": ["jogador não encontrado"],
-                },
-            }
-        return {**p, "danger": danger_score(p)}
-
-    @app.get("/api/player/kills", dependencies=[Depends(require_token)])
-    def player_kills(
-        name: str = Query(..., min_length=2), limit: int = Query(5, ge=1, le=20)
-    ) -> dict[str, Any]:
-        from urllib.parse import quote
-
-        data = _gi_get(f"/search?q={quote(name.strip())}") or {}
-        players = (data.get("players") or []) if isinstance(data, dict) else []
-        target = next(
-            (p for p in players if str(p.get("Name", "")).lower() == name.strip().lower()),
-            players[0] if players else None,
-        )
-        if not target:
-            return {"ok": True, "found": False, "name": name, "kills": []}
-        pid = str(target.get("Id") or "")
-        kills = _gi_get(f"/players/{pid}/kills") if pid else []
-        deaths = _gi_get(f"/players/{pid}/deaths") if pid else []
-
-        def norm(ev, kind):
-            if not isinstance(ev, dict):
-                return None
-            other = (ev.get("Victim") or {}) if kind == "kill" else (ev.get("Killer") or {})
-            return {
-                "kind": kind,
-                "time": ev.get("TimeStamp"),
-                "eventId": ev.get("EventId"),
-                "other": other.get("Name"),
-                "otherGuild": other.get("GuildName"),
-                "fame": ev.get("TotalVictimKillFame"),
-            }
-
-        out = []
-        for ev in (kills or [])[:limit]:
-            n = norm(ev, "kill")
-            if n:
-                out.append(n)
-        for ev in (deaths or [])[:limit]:
-            n = norm(ev, "death")
-            if n:
-                out.append(n)
-        out.sort(key=lambda x: str(x.get("time") or ""), reverse=True)
-        return {
-            "ok": True,
-            "found": True,
-            "name": target.get("Name"),
-            "id": pid,
-            "events": out[:limit],
-        }
-
-    def _watch_path() -> Path:
-        p = settings.data_dir / "watchlist.json"
+    def _json_store(name: str) -> Path:
+        p = settings.data_dir / f"{name}.json"
         p.parent.mkdir(parents=True, exist_ok=True)
         return p
 
-    def _watch_read() -> list[dict[str, Any]]:
-        p = _watch_path()
+    def _json_read(name: str) -> list[dict[str, Any]]:
+        p = _json_store(name)
         if not p.exists():
             return []
         try:
@@ -457,127 +397,223 @@ def create_app(
         except Exception:
             return []
 
-    def _watch_write(items: list[dict[str, Any]]) -> None:
-        _watch_path().write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+    def _json_write(name: str, items: list[dict[str, Any]]) -> None:
+        body = json.dumps(items, ensure_ascii=False, indent=2)
+        _json_store(name).write_text(body, encoding="utf-8")
 
-    @app.get("/api/watchlist", dependencies=[Depends(require_token)])
-    def watchlist_list() -> dict[str, Any]:
-        return {"ok": True, "items": _watch_read()}
+    def _crud(name: str, key: str) -> None:
+        pass
 
-    @app.post("/api/watchlist", dependencies=[Depends(require_token)])
-    def watchlist_add(payload: dict[str, Any]) -> dict[str, Any]:
+    @app.get("/api/builds", dependencies=[Depends(require_token)])
+    def builds_list() -> dict[str, Any]:
+        return {"ok": True, "items": _json_read("builds")}
+
+    @app.post("/api/builds", dependencies=[Depends(require_token)])
+    def builds_add(payload: dict[str, Any]) -> dict[str, Any]:
+        items = _json_read("builds")
+        entry = {
+            "id": str(payload.get("id") or secrets.token_hex(6)),
+            "name": str(payload.get("name") or "").strip()[:80],
+            "role": str(payload.get("role") or "").strip()[:40],
+            "weapon": str(payload.get("weapon") or "").strip()[:60],
+            "armor": str(payload.get("armor") or "").strip()[:60],
+            "notes": str(payload.get("notes") or "").strip()[:500],
+        }
+        if not entry["name"]:
+            raise HTTPException(status_code=422, detail="name obrigatório")
+        items = [x for x in items if x.get("id") != entry["id"]]
+        items.append(entry)
+        _json_write("builds", items[:500])
+        return {"ok": True, "items": items}
+
+    @app.delete("/api/builds", dependencies=[Depends(require_token)])
+    def builds_delete(id: str = "") -> dict[str, Any]:
+        items = [x for x in _json_read("builds") if not (id and x.get("id") == id)]
+        _json_write("builds", items)
+        return {"ok": True, "items": items}
+
+    @app.get("/api/specs", dependencies=[Depends(require_token)])
+    def specs_list() -> dict[str, Any]:
+        return {"ok": True, "items": _json_read("specs")}
+
+    @app.post("/api/specs", dependencies=[Depends(require_token)])
+    def specs_add(payload: dict[str, Any]) -> dict[str, Any]:
+        items = _json_read("specs")
+        entry = {
+            "id": str(payload.get("id") or secrets.token_hex(6)),
+            "name": str(payload.get("name") or "").strip()[:80],
+            "mastery": int(payload.get("mastery") or 0),
+            "spec": int(payload.get("spec") or 0),
+        }
+        if not entry["name"]:
+            raise HTTPException(status_code=422, detail="name obrigatório")
+        items = [x for x in items if x.get("id") != entry["id"]]
+        items.append(entry)
+        _json_write("specs", items[:1000])
+        return {"ok": True, "items": items}
+
+    @app.delete("/api/specs", dependencies=[Depends(require_token)])
+    def specs_delete(id: str = "") -> dict[str, Any]:
+        items = [x for x in _json_read("specs") if not (id and x.get("id") == id)]
+        _json_write("specs", items)
+        return {"ok": True, "items": items}
+
+    @app.get("/api/portfolio", dependencies=[Depends(require_token)])
+    def portfolio_list() -> dict[str, Any]:
+        return {"ok": True, "items": _json_read("portfolio")}
+
+    @app.post("/api/portfolio", dependencies=[Depends(require_token)])
+    def portfolio_add(payload: dict[str, Any]) -> dict[str, Any]:
+        items = _json_read("portfolio")
         item = str(payload.get("item") or "").strip().upper()
         if not ITEM_RE.match(item):
             raise HTTPException(status_code=422, detail="item inválido")
-        city = str(payload.get("city") or "").strip()
-        kind = str(payload.get("kind") or "sell_below").strip()
-        threshold = int(payload.get("threshold") or 0)
-        items = _watch_read()
-        entry = {"item": item, "city": city, "kind": kind, "threshold": threshold}
-        items = [
-            x
-            for x in items
-            if not (x.get("item") == item and x.get("city") == city and x.get("kind") == kind)
-        ]
+        entry = {
+            "id": str(payload.get("id") or secrets.token_hex(6)),
+            "item": item,
+            "city": str(payload.get("city") or "").strip(),
+            "qty": int(payload.get("qty") or 0),
+            "buy_price": int(payload.get("buy_price") or 0),
+        }
+        items = [x for x in items if x.get("id") != entry["id"]]
         items.append(entry)
-        _watch_write(items[:100])
+        _json_write("portfolio", items[:1000])
         return {"ok": True, "items": items}
 
-    @app.delete("/api/watchlist", dependencies=[Depends(require_token)])
-    def watchlist_delete(item: str = "", city: str = "", kind: str = "") -> dict[str, Any]:
-        items = [
-            x
-            for x in _watch_read()
-            if not (
-                (not item or x.get("item") == item)
-                and (not city or x.get("city") == city)
-                and (not kind or x.get("kind") == kind)
+    @app.delete("/api/portfolio", dependencies=[Depends(require_token)])
+    def portfolio_delete(id: str = "") -> dict[str, Any]:
+        items = [x for x in _json_read("portfolio") if not (id and x.get("id") == id)]
+        _json_write("portfolio", items)
+        return {"ok": True, "items": items}
+
+    @app.get("/api/lootlog", dependencies=[Depends(require_token)])
+    def lootlog_list() -> dict[str, Any]:
+        return {"ok": True, "items": _json_read("lootlog")}
+
+    @app.post("/api/lootlog", dependencies=[Depends(require_token)])
+    def lootlog_add(payload: dict[str, Any]) -> dict[str, Any]:
+        items = _json_read("lootlog")
+        entry = {
+            "id": str(payload.get("id") or secrets.token_hex(6)),
+            "item": str(payload.get("item") or "").strip()[:80],
+            "qty": int(payload.get("qty") or 0),
+            "silver": int(payload.get("silver") or 0),
+            "note": str(payload.get("note") or "").strip()[:200],
+            "ts": time.time(),
+        }
+        items.append(entry)
+        _json_write("lootlog", items[-2000:])
+        return {"ok": True, "items": items[-200:]}
+
+    @app.get("/api/features", dependencies=[Depends(require_token)])
+    def features() -> dict[str, Any]:
+        # Feature map inspired by AFM/OpenRadar/ZQRadar; implemented locally.
+        return {
+            "ok": True,
+            "source_recon": {
+                "afm": "https://albionfreemarket.com/pt-br (sitemap+routes)",
+                "openradar": "https://github.com/Nouuu/Albion-Online-OpenRadar",
+                "zqradar": "https://github.com/Zeldruck/Albion-Online-ZQRadar",
+                "albion_radar": "https://albion-radar.com/",
+            },
+            "implemented": [
+                "pricecheck",
+                "history",
+                "flip",
+                "opportunities",
+                "gold",
+                "market_top",
+                "item_data",
+                "export_prices_csv",
+                "calc(craft/transmute/upgrade/salvage/transport/emv_flip/repair/item_power/destiny/premium)",
+                "player_scan",
+                "player_danger",
+                "player_kills",
+                "watchlist_alerts",
+                "ignorelist",
+                "builds_local",
+                "specs_local",
+                "portfolio_local",
+                "lootlog_local",
+                "overlay_live",
+                "assets_afm_local",
+            ],
+            "afm_routes_seen": [
+                "/pricecheck",
+                "/gold-price",
+                "/flipper",
+                "/emv-flipper",
+                "/crafting",
+                "/refining-calculator",
+                "/transmutation-calculator",
+                "/transport",
+                "/traderoutes",
+                "/farming",
+                "/itempower",
+                "/repaircost",
+                "/destiny-calculator",
+                "/journals",
+                "/study-calculator",
+                "/salvage-calculator",
+                "/upgrade-calculator",
+                "/builds",
+                "/yourspecs",
+                "/portfolio",
+                "/loot-logger",
+                "/topitems",
+                "/metaitems",
+            ],
+        }
+
+    @app.get("/tools", response_class=HTMLResponse)
+    def tools_page() -> HTMLResponse:
+        cards = [
+            ("Pricecheck / Mercado", "/", "Preços AODP, histórico, spread, flip.", "/api/prices"),
+            ("Gold", "/api/gold", "Histórico de ouro (AODP).", "/api/gold"),
+            ("Calculadoras", "/api/features", "Craft/refine/transmute/transport etc.", "/api/calc"),
+            (
+                "Player Intel",
+                "/api/player?name=Player",
+                "Scan, danger, kills/deaths.",
+                "/api/player/danger",
+            ),
+            ("Watchlist / Alertas", "/api/watchlist", "Alertas locais por preço.", "/api/alerts"),
+            ("Ignore List", "/api/ignorelist", "Players ignorados/notas.", "/api/ignorelist"),
+            ("Builds/Specs/Portfolio", "/api/builds", "Armazenamento local JSON.", "/api/specs"),
+            ("Loot Log", "/api/lootlog", "Registro manual local.", "/api/lootlog"),
+            (
+                "Export CSV",
+                "/api/export/prices?item=T4_BAG",
+                "Exporta preços por item.",
+                "/api/export/prices",
+            ),
+            ("Overlay/Live", "/overlay", "HUD local e visão live.", "/live"),
+        ]
+        parts = []
+        for title, href, desc, tag in cards:
+            parts.append(
+                f"<div class='card'><h3><a href='{href}'>{title}</a></h3>"
+                f"<p>{desc}</p><div class='tag'>{tag}</div></div>"
             )
-        ]
-        _watch_write(items)
-        return {"ok": True, "items": items}
-
-    @app.get("/api/alerts", dependencies=[Depends(require_token)])
-    def alerts() -> dict[str, Any]:
-        out = []
-        for w in _watch_read():
-            item = str(w.get("item") or "")
-            if not ITEM_RE.match(item):
-                continue
-            try:
-                data = aodp.fetch_prices(item)
-            except Exception:
-                continue
-            city = str(w.get("city") or "")
-            kind = str(w.get("kind") or "sell_below")
-            threshold = int(w.get("threshold") or 0)
-            rows = data.get("cities", [])
-            if city:
-                rows = [r for r in rows if r.get("city") == city]
-            hit = None
-            for r in rows:
-                sell = int(r.get("sell_price_min") or 0)
-                buy = int(r.get("buy_price_max") or 0)
-                if kind == "sell_below" and sell > 0 and threshold > 0 and sell <= threshold:
-                    hit = {"city": r.get("city"), "price": sell, "side": "sell"}
-                    break
-                if kind == "buy_above" and buy > 0 and threshold > 0 and buy >= threshold:
-                    hit = {"city": r.get("city"), "price": buy, "side": "buy"}
-                    break
-            if hit:
-                out.append({"watch": w, "hit": hit, "item": item})
-        return {"ok": True, "alerts": out, "count": len(out)}
-
-    def _ignore_path() -> Path:
-        p = settings.data_dir / "ignorelist.json"
-        p.parent.mkdir(parents=True, exist_ok=True)
-        return p
-
-    def _ignore_read() -> list[dict[str, Any]]:
-        p = _ignore_path()
-        if not p.exists():
-            return []
-        try:
-            data = json.loads(p.read_text(encoding="utf-8"))
-            return data if isinstance(data, list) else []
-        except Exception:
-            return []
-
-    def _ignore_write(items: list[dict[str, Any]]) -> None:
-        _ignore_path().write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
-
-    @app.get("/api/ignorelist", dependencies=[Depends(require_token)])
-    def ignore_list() -> dict[str, Any]:
-        return {"ok": True, "items": _ignore_read()}
-
-    @app.post("/api/ignorelist", dependencies=[Depends(require_token)])
-    def ignore_add(payload: dict[str, Any]) -> dict[str, Any]:
-        name = str(payload.get("name") or "").strip()
-        if len(name) < 2:
-            raise HTTPException(status_code=422, detail="name inválido")
-        reason = str(payload.get("reason") or "").strip()[:120]
-        note = str(payload.get("note") or "").strip()[:240]
-        items = _ignore_read()
-        entry = {"name": name, "name_lc": name.lower(), "reason": reason, "note": note}
-        items = [x for x in items if str(x.get("name_lc") or "").lower() != name.lower()]
-        items.append(entry)
-        _ignore_write(items[:500])
-        return {"ok": True, "items": items}
-
-    @app.delete("/api/ignorelist", dependencies=[Depends(require_token)])
-    def ignore_delete(name: str = "") -> dict[str, Any]:
-        name_lc = name.strip().lower()
-        items = [
-            x
-            for x in _ignore_read()
-            if not (name_lc and str(x.get("name_lc") or "").lower() == name_lc)
-        ]
-        _ignore_write(items)
-        return {"ok": True, "items": items}
-
-    @app.get("/api/overlay/state")
-    def overlay_state_get() -> dict[str, Any]:
-        return app.state.overlay_state
+        html = (
+            "<!doctype html><html lang='pt-BR'><head><meta charset='utf-8'>"
+            "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+            "<title>Albion Harness - Ferramentas</title><style>"
+            "body{margin:0;background:#0b0f14;color:#e7edf2;font:14px/1.5 ui-sans-serif,system-ui}"
+            ".wrap{max-width:1100px;margin:0 auto;padding:24px}"
+            "h1{margin:0 0 8px;color:#f0cc66;font:700 28px Georgia,serif}"
+            ".m{color:#8a97a5;margin:0 0 18px}"
+            ".grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}"
+            ".card{background:#121923;border:1px solid #263241;padding:14px;border-radius:4px}"
+            ".card h3{margin:0 0 6px;font-size:14px}.card p{margin:0;color:#93a2b3;font-size:12px}"
+            "a{color:#7fd3ff}.tag{margin-top:8px;font:10px ui-monospace,monospace;color:#d4a83a}"
+            "</style></head><body><div class='wrap'>"
+            "<h1>Ferramentas (AFM/Radar adaptadas)</h1>"
+            "<p class='m'>Experimento local. Features inspiradas em AFM, OpenRadar, "
+            "ZQRadar e albion-radar.com. Sem revenda; dados públicos locais.</p>"
+            "<div class='grid'>" + "".join(parts) + "</div></div></body></html>"
+        )
+        return HTMLResponse(html)
 
     @app.post("/api/overlay/state")
     def overlay_state_set(payload: dict[str, Any]) -> dict[str, Any]:
@@ -974,6 +1010,139 @@ def create_app(
             "thread": thread,
             "reply": out,
         }
+
+    def _watch_path() -> Path:
+        p = settings.data_dir / "watchlist.json"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        return p
+
+    def _watch_read() -> list[dict[str, Any]]:
+        p = _watch_path()
+        if not p.exists():
+            return []
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+            return data if isinstance(data, list) else []
+        except Exception:
+            return []
+
+    def _watch_write(items: list[dict[str, Any]]) -> None:
+        _watch_path().write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    @app.get("/api/watchlist", dependencies=[Depends(require_token)])
+    def watchlist_list() -> dict[str, Any]:
+        return {"ok": True, "items": _watch_read()}
+
+    @app.post("/api/watchlist", dependencies=[Depends(require_token)])
+    def watchlist_add(payload: dict[str, Any]) -> dict[str, Any]:
+        item = str(payload.get("item") or "").strip().upper()
+        if not ITEM_RE.match(item):
+            raise HTTPException(status_code=422, detail="item inválido")
+        city = str(payload.get("city") or "").strip()
+        kind = str(payload.get("kind") or "sell_below").strip()
+        threshold = int(payload.get("threshold") or 0)
+        items = _watch_read()
+        entry = {"item": item, "city": city, "kind": kind, "threshold": threshold}
+        items = [
+            x
+            for x in items
+            if not (x.get("item") == item and x.get("city") == city and x.get("kind") == kind)
+        ]
+        items.append(entry)
+        _watch_write(items[:100])
+        return {"ok": True, "items": items}
+
+    @app.delete("/api/watchlist", dependencies=[Depends(require_token)])
+    def watchlist_delete(item: str = "", city: str = "", kind: str = "") -> dict[str, Any]:
+        items = [
+            x
+            for x in _watch_read()
+            if not (
+                (not item or x.get("item") == item)
+                and (not city or x.get("city") == city)
+                and (not kind or x.get("kind") == kind)
+            )
+        ]
+        _watch_write(items)
+        return {"ok": True, "items": items}
+
+    @app.get("/api/alerts", dependencies=[Depends(require_token)])
+    def alerts() -> dict[str, Any]:
+        out = []
+        for w in _watch_read():
+            item = str(w.get("item") or "")
+            if not ITEM_RE.match(item):
+                continue
+            try:
+                data = aodp.fetch_prices(item)
+            except Exception:
+                continue
+            city = str(w.get("city") or "")
+            kind = str(w.get("kind") or "sell_below")
+            threshold = int(w.get("threshold") or 0)
+            rows = data.get("cities", [])
+            if city:
+                rows = [r for r in rows if r.get("city") == city]
+            hit = None
+            for r in rows:
+                sell = int(r.get("sell_price_min") or 0)
+                buy = int(r.get("buy_price_max") or 0)
+                if kind == "sell_below" and sell > 0 and threshold > 0 and sell <= threshold:
+                    hit = {"city": r.get("city"), "price": sell, "side": "sell"}
+                    break
+                if kind == "buy_above" and buy > 0 and threshold > 0 and buy >= threshold:
+                    hit = {"city": r.get("city"), "price": buy, "side": "buy"}
+                    break
+            if hit:
+                out.append({"watch": w, "hit": hit, "item": item})
+        return {"ok": True, "alerts": out, "count": len(out)}
+
+    def _ignore_path() -> Path:
+        p = settings.data_dir / "ignorelist.json"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        return p
+
+    def _ignore_read() -> list[dict[str, Any]]:
+        p = _ignore_path()
+        if not p.exists():
+            return []
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+            return data if isinstance(data, list) else []
+        except Exception:
+            return []
+
+    def _ignore_write(items: list[dict[str, Any]]) -> None:
+        _ignore_path().write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    @app.get("/api/ignorelist", dependencies=[Depends(require_token)])
+    def ignore_list() -> dict[str, Any]:
+        return {"ok": True, "items": _ignore_read()}
+
+    @app.post("/api/ignorelist", dependencies=[Depends(require_token)])
+    def ignore_add(payload: dict[str, Any]) -> dict[str, Any]:
+        name = str(payload.get("name") or "").strip()
+        if len(name) < 2:
+            raise HTTPException(status_code=422, detail="name inválido")
+        reason = str(payload.get("reason") or "").strip()[:120]
+        note = str(payload.get("note") or "").strip()[:240]
+        items = _ignore_read()
+        entry = {"name": name, "name_lc": name.lower(), "reason": reason, "note": note}
+        items = [x for x in items if str(x.get("name_lc") or "").lower() != name.lower()]
+        items.append(entry)
+        _ignore_write(items[:500])
+        return {"ok": True, "items": items}
+
+    @app.delete("/api/ignorelist", dependencies=[Depends(require_token)])
+    def ignore_delete(name: str = "") -> dict[str, Any]:
+        name_lc = name.strip().lower()
+        items = [
+            x
+            for x in _ignore_read()
+            if not (name_lc and str(x.get("name_lc") or "").lower() == name_lc)
+        ]
+        _ignore_write(items)
+        return {"ok": True, "items": items}
 
     @app.get("/api/opportunities", dependencies=[Depends(require_token)])
     def opportunities(

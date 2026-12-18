@@ -82,3 +82,25 @@ def test_export_prices_csv(tmp_path):
     assert "text/csv" in r.headers["content-type"]
     assert "city,quality" in r.text
     assert "Lymhurst" in r.text
+
+
+def test_features_and_tools(tmp_path):
+    c = make_client(tmp_path)
+    r = c.get("/api/features")
+    assert r.status_code == 200
+    assert "afm_routes_seen" in r.json()
+    r = c.get("/tools")
+    assert r.status_code == 200
+    assert "Ferramentas" in r.text
+
+
+def test_builds_specs_portfolio_lootlog(tmp_path):
+    c = make_client(tmp_path)
+    assert c.post("/api/builds", json={"name": "ZvZ", "weapon": "T8"}) .status_code == 200
+    assert c.get("/api/builds").json()["items"][0]["name"] == "ZvZ"
+    assert c.post("/api/specs", json={"name": "Claymore", "mastery": 100}).status_code == 200
+    payload = {"item": "T4_BAG", "city": "Lymhurst", "qty": 1, "buy_price": 1000}
+    assert c.post("/api/portfolio", json=payload).status_code == 200
+    loot = {"item": "T4_BAG", "qty": 1, "silver": 500}
+    assert c.post("/api/lootlog", json=loot).status_code == 200
+    assert len(c.get("/api/lootlog").json()["items"]) == 1
