@@ -92,9 +92,20 @@ Setup → Foundational → US1 → US2 → US3. T004/T005 and T011/T012 can run 
 - [x] T049 UX: Enter seleciona 1º resultado, scroll ao item, fallback de referência sem dado local, clamp eixo Y >=0
 - [x] T050 Redesign "trading terminal": market bar + tape por cidade, painéis dark/grid, preço/volume verde-vermelho, last-price tag, depth bars, spread/ask/bid, labels de mercado
 
+## Phase 13 — SPA React + ferramentas + overlay (2026-12-18)
+
+- [x] T051 Migrar UI para React+Vite+Tailwind (`webapp/` build em `src/albion_harness/web/dist`), FastAPI servindo SPA em `/`, `/app/*`, `/tools`, `/live`; `/overlay` mantém `overlay.html` legado.
+- [x] T052 Restaurar ferramentas na SPA: flip/calc, ouro, top mercado, watchlist CRUD, alertas, intel jogador (`/api/player`), chat (`/api/chat`) sem JSON cru.
+- [x] T053 Gráfico de preço multi-cidade (linhas por cidade + volume + tooltip + eixo tempo/preço + linha último preço) com janela 1D/7D/14D/30D e foco por cidade.
+- [x] T054 Live `/live` mostra estado do overlay (`/api/overlay/state`); overlay Windows envia status/city/lines.
+- [x] T055 Overlay Windows: `SetWindowPos(HWND_TOPMOST,...)` no sync/show; build/deploy em `C:\Users\Public\albion-overlay\`; task `AlbionHarnessOverlay` iniciada.
+- [x] T056 Remover HTMLs estáticos antigos (`index.html`, `tools.html`, `live.html`); manter `overlay.html`.
+- [x] T057 Correção runtime: item page quebrava com `rangeDays is not defined` no bundle servido; rebuild+restart corrigiu (validado com Playwright).
+- [ ] T058 "Data client" AFM completo (paridade total de ingest/UX do AFM) — parcial: overlay OCR+HUD+estado e APIs existem; falta cliente/ingest dedicado.
+- [ ] T059 Validação visual final no browser do usuário (hard refresh) e confirmação de z-order do overlay sobre o Albion em sessão interativa.
+
 ## Status
 
-MVP entregue em 2026-12-17: `pytest` 42 passed, `ruff` clean, catálogo ~708 itens (240 bases + encantados).
-UI medieval + mercado (gráfico/histórico/livro) verificada no navegador (Mac); API verificada no Windows.
-Acesso aberto na LAN por padrão (sem token); `HARNESS_TOKEN` reativa o gate.
-Servidor ativo em `0.0.0.0:8765` (log `/tmp/albion-harness.log`).
+MVP + SPA React entregues em 2026-12-18: `pytest` 85 passed, `ruff` clean.
+Servidor ativo em `0.0.0.0:8765` (bundle SPA atual). Overlay Windows compilado/deployado e processo ativo.
+Pendências: paridade "data client" AFM completa e validação visual final Windows/jogo.
