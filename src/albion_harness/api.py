@@ -19,7 +19,9 @@ from albion_harness.aodp import AodpClient, UpstreamError
 from albion_harness.cache import Cache
 from albion_harness.config import Settings
 from albion_harness.flip import routes as flip_routes
+from albion_harness.intel import danger_score
 from albion_harness.items import Catalog
+from albion_harness.overlay import build_annotations, detect_city
 
 ITEM_RE = re.compile(r"^[A-Za-z0-9_@]{1,64}$")
 WEB_DIR = Path(__file__).parent / "web"
@@ -631,6 +633,84 @@ def create_app(
         app.state.overlay_state = payload
         return {"ok": True}
 
+    @app.get("/api/overlay/state")
+    def overlay_state_get() -> dict[str, Any]:
+        state = dict(getattr(app.state, "overlay_state", {}) or {})
+        state.setdefault("ok", True)
+        state["age"] = max(0.0, time.time() - float(state.get("ts") or 0))
+        return state
+
+    @app.post("/api/overlay/hud", dependencies=[Depends(require_token)])
+    def overlay_hud(payload: dict[str, Any]) -> dict[str, Any]:
+        city = str(payload.get("city") or "").strip()
+        item = str(payload.get("item") or "").strip().upper()
+        player = str(payload.get("player") or "").strip()
+        out: dict[str, Any] = {
+            "ok": True,
+            "city": city,
+            "item": item,
+            "gold": 0,
+            "prices": [],
+            "best_sell": None,
+            "best_buy": None,
+            "flips": [],
+            "player": None,
+            "danger": None,
+            "advice": "",
+        }
+        try:
+            cached = aodp.cache.get("gold:all")
+            if cached is not None:
+                latest = (cached[0] or {}).get("latest") or {}
+                out["gold"] = int(latest.get("price") or 0)
+        except Exception:  # noqa: BLE001
+            pass
+        if item and ITEM_RE.match(item):
+            try:
+                data = aodp.fetch_prices(item)
+                rows = [r for r in (data.get("cities") or []) if r.get("has_data")]
+                shown = [r for r in rows if not city or r.get("city") == city]
+                out["prices"] = (shown or rows)[:8]
+                sells = [r for r in rows if int(r.get("sell_price_min") or 0) > 0]
+                buys = [r for r in rows if int(r.get("buy_price_max") or 0) > 0]
+                if sells:
+                    out["best_sell"] = min(sells, key=lambda r: int(r["sell_price_min"]))
+                if buys:
+                    out["best_buy"] = max(buys, key=lambda r: int(r["buy_price_max"]))
+                out["flips"] = flip_routes(data.get("cities", []))[:3]
+                if out["flips"]:
+                    f0 = out["flips"][0]
+                    out["advice"] = (
+                        f"flip: comprar em {f0.get('buy_city')} ({f0.get('buy_price')}) "
+                        f"e vender em {f0.get('sell_city')} ({f0.get('sell_price')}) "
+                        f"lucro {float(f0.get('profit') or 0):.0f}"
+                    )
+                elif out["best_sell"]:
+                    bs0 = out["best_sell"]
+                    out["advice"] = f"menor ask: {bs0.get('sell_price_min')} em {bs0.get('city')}"
+                    if out["best_buy"]:
+                        bb0 = out["best_buy"]
+                        out["advice"] += (
+                            f" · maior bid: {bb0.get('buy_price_max')} em {bb0.get('city')}"
+                        )
+            except Exception:  # noqa: BLE001
+                pass
+        if player:
+            try:
+                scan = _player_scan_impl(player, city)
+                if scan.get("found"):
+                    out["player"] = {
+                        "name": scan.get("name"),
+                        "guild": scan.get("guild"),
+                        "killFame": scan.get("killFame"),
+                        "avgIp": scan.get("avgIp"),
+                        "totalValue": scan.get("totalValue"),
+                    }
+                    out["danger"] = danger_score(scan)
+            except Exception:  # noqa: BLE001
+                pass
+        return out
+
     @app.get("/live", response_class=HTMLResponse)
     def live() -> HTMLResponse:
         html = (WEB_DIR / "live.html").read_text()
@@ -638,9 +718,7 @@ def create_app(
 
     @app.get("/overlay", response_class=HTMLResponse)
     def overlay() -> HTMLResponse:
-        p = Path(__file__).parent.parent.parent / "overlay" / "overlay.html"
-        if not p.exists():
-            p = WEB_DIR / "overlay.html"
+        p = WEB_DIR / "overlay.html"
         if not p.exists():
             raise HTTPException(status_code=404, detail="overlay não encontrado")
         return HTMLResponse(p.read_text(encoding="utf-8"), headers={"Cache-Control": "no-store"})
@@ -747,15 +825,24 @@ def create_app(
             provider_id, model_id = "opencode-free", model
 
         thread = re.sub(r"[^A-Za-z0-9_@:-]", "_", (thread or "geral"))[:64] or "geral"
+        # OCR analyses are one-shot: reuse would grow context and answer from old frames
+        ephemeral = thread == "ocr"
         sessions = getattr(app.state, "chat_sessions", None)
         if sessions is None:
             sessions = {}
             app.state.chat_sessions = sessions
 
+        def _delete_session(c: httpx.Client, sid: str) -> None:
+            try:
+                c.delete(f"{base}/session/{sid}")
+            except Exception:
+                pass
+
+        before_ids: set[str] = set()
         with httpx.Client(timeout=20.0) as client:
-            session_id = sessions.get(thread)
+            session_id = None if ephemeral else sessions.get(thread)
             if session_id:
-                chk = client.get(f"{base}/api/session/{session_id}")
+                chk = client.get(f"{base}/session/{session_id}")
                 if chk.status_code != 200:
                     session_id = None
             if not session_id:
@@ -765,7 +852,16 @@ def create_app(
                 )
                 r.raise_for_status()
                 session_id = r.json()["id"]
-                sessions[thread] = session_id
+                if not ephemeral:
+                    sessions[thread] = session_id
+            else:
+                mr = client.get(f"{base}/session/{session_id}/message")
+                if mr.status_code == 200 and isinstance(mr.json(), list):
+                    before_ids = {
+                        str(m.get("info", {}).get("id"))
+                        for m in mr.json()
+                        if isinstance(m, dict)
+                    }
 
             body: dict[str, Any] = {
                 "model": {"providerID": provider_id, "modelID": model_id},
@@ -774,49 +870,59 @@ def create_app(
             agent = (settings.chat_agent or "").strip()
             if agent:
                 body["agent"] = agent
-            r = client.post(f"{base}/session/{session_id}/prompt_async", json=body)
-            if r.status_code == 404:
-                # fallback endpoint name
-                r = client.post(f"{base}/session/{session_id}/message", json=body)
+            try:
+                r = client.post(f"{base}/session/{session_id}/prompt_async", json=body)
+                if r.status_code == 404:
+                    # fallback endpoint name
+                    r = client.post(f"{base}/session/{session_id}/message", json=body)
+                    r.raise_for_status()
+                    return _extract_assistant_text(r.json())
                 r.raise_for_status()
-                data = r.json()
-                return _extract_assistant_text(data)
+            except Exception:
+                if ephemeral:
+                    _delete_session(client, session_id)
+                raise
 
-            r.raise_for_status()
-
-        # poll for assistant response
-        deadline = __import__("time").time() + 90
-        last_text = ""
-        while __import__("time").time() < deadline:
-            __import__("time").sleep(1.0)
-            with httpx.Client(timeout=20.0) as client:
-                mr = client.get(f"{base}/session/{session_id}/message")
-                if mr.status_code != 200:
-                    continue
-                msgs = mr.json()
-            # msgs is list of {info, parts}
-            if isinstance(msgs, dict) and "data" in msgs:
-                msgs = msgs["data"]
-            if not isinstance(msgs, list):
-                continue
-            # find last assistant message
-            for msg in reversed(msgs):
-                info = msg.get("info", {})
-                if info.get("role") != "assistant":
-                    continue
-                text = _parts_text(msg.get("parts", []))
-                if text:
-                    last_text = text
-                err = info.get("error")
-                if err:
-                    raise RuntimeError(str(err.get("message") or err))
-                # if assistant finished (has text and not streaming), return
-                if text and info.get("time", {}).get("completed"):
-                    return text
-            # also accept last text if no pending
-        if last_text:
-            return last_text
-        raise RuntimeError("timeout aguardando resposta do modelo")
+            deadline = time.time() + 90
+            last_text = ""
+            result = ""
+            try:
+                while time.time() < deadline:
+                    time.sleep(1.0)
+                    mr = client.get(f"{base}/session/{session_id}/message")
+                    if mr.status_code != 200:
+                        continue
+                    msgs = mr.json()
+                    if isinstance(msgs, dict) and "data" in msgs:
+                        msgs = msgs["data"]
+                    if not isinstance(msgs, list):
+                        continue
+                    for msg in reversed(msgs):
+                        info = msg.get("info", {})
+                        if info.get("role") != "assistant":
+                            continue
+                        if str(info.get("id") or "") in before_ids:
+                            continue
+                        text = _parts_text(msg.get("parts", []))
+                        if text:
+                            last_text = text
+                        err = info.get("error")
+                        if err:
+                            raise RuntimeError(str(err.get("message") or err))
+                        if text and info.get("time", {}).get("completed"):
+                            result = text
+                            break
+                    if result:
+                        break
+                if not result:
+                    if last_text:
+                        result = last_text
+                    else:
+                        raise RuntimeError("timeout aguardando resposta do modelo")
+            finally:
+                if ephemeral:
+                    _delete_session(client, session_id)
+            return result
 
     def _parts_text(parts: list[dict[str, Any]]) -> str:
         out = []
@@ -839,14 +945,51 @@ def create_app(
                 raise RuntimeError(str(info["error"]))
         return ""
 
+    def _parse_ocr_lines(raw_lines: Any) -> list[dict[str, Any]]:
+        lines: list[dict[str, Any]] = []
+        if not isinstance(raw_lines, list):
+            return lines
+        for ln in raw_lines[:400]:
+            if not isinstance(ln, dict):
+                continue
+            t = str(ln.get("text") or "").strip()
+            if not t:
+                continue
+            try:
+                x = int(ln.get("x") or 0)
+                y = int(ln.get("y") or 0)
+                w = int(ln.get("w") or 0)
+                h = int(ln.get("h") or 0)
+            except (TypeError, ValueError):
+                x = y = w = h = 0
+            lines.append({"text": t[:400], "x": x, "y": y, "w": w, "h": h})
+        return lines
+
+    def _chat_call(prompt: str, model: str, thread: str = "ocr") -> str:
+        fn = getattr(app.state, "chat_fn", None)
+        if fn is not None:
+            return fn(prompt, model, thread)
+        return _opencode_chat(prompt, model, thread)
+
     @app.post("/api/ocr-analyze", dependencies=[Depends(require_token)])
     def ocr_analyze(payload: dict[str, Any]) -> dict[str, Any]:
+        lines = _parse_ocr_lines(payload.get("lines"))
         text = str(payload.get("text") or "").strip()
+        if not text and lines:
+            text = "\n".join(line["text"] for line in lines)
         if not text:
             raise HTTPException(status_code=422, detail="texto OCR vazio")
         if len(text) > 12000:
             text = text[:12000]
-        city = str(payload.get("city") or "").strip()
+        image = payload.get("image") if isinstance(payload.get("image"), dict) else {}
+        try:
+            img_w = int(image.get("w") or 0) or 1024
+            img_h = int(image.get("h") or 0) or 768
+        except (TypeError, ValueError):
+            img_w, img_h = 1024, 768
+        img_w = max(64, min(img_w, 16384))
+        img_h = max(64, min(img_h, 16384))
+        city = str(payload.get("city") or "").strip() or detect_city(lines)
         system = (
             "Você analisa OCR da tela do Albion Online. "
             "Responda SOMENTE JSON válido, sem markdown. "
@@ -871,7 +1014,7 @@ def create_app(
         )
         model = settings.chat_model
         try:
-            out = _opencode_chat(prompt, model, thread="ocr")
+            out = _chat_call(prompt, model, "ocr")
         except Exception as exc:  # noqa: BLE001
             raise HTTPException(status_code=502, detail=f"falha ao analisar OCR: {exc}") from exc
         out = (out or "").strip()
@@ -892,7 +1035,38 @@ def create_app(
                 "translation": "",
                 "advice": out[:300],
             }
-        return {"ok": True, "model": model, "agent": settings.chat_agent, "result": obj}
+        meta = {
+            "player": str(obj.get("player") or ""),
+            "map": str(obj.get("map") or ""),
+            "open_ui": str(obj.get("open_ui") or "none"),
+            "city": str(obj.get("city") or city),
+            "item_query": str(obj.get("item_query") or ""),
+            "item_id": str(obj.get("item_id") or ""),
+            "hovered_item": str(obj.get("hovered_item") or ""),
+            "action": str(obj.get("action") or "check"),
+            "advice": str(obj.get("advice") or ""),
+            "chat": obj.get("chat") if isinstance(obj.get("chat"), list) else [],
+        }
+        translation = str(obj.get("translation") or "")
+        anns = build_annotations(
+            lines,
+            img_w,
+            img_h,
+            translation=translation,
+            advice=meta["advice"],
+            city=meta["city"],
+            item=meta["item_id"],
+        )
+        return {
+            "ok": True,
+            "model": model,
+            "agent": settings.chat_agent,
+            "result": obj,
+            "meta": meta,
+            "translation": translation,
+            "anns": anns,
+            "image": {"w": img_w, "h": img_h},
+        }
 
     def _google_translate(text: str, target: str, source: str = "auto") -> tuple[str, str]:
         # Public Google translate endpoint (no API key). Returns (translated, detected_source).
