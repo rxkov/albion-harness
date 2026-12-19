@@ -163,7 +163,10 @@ The script compiles with .NET Framework `csc.exe`, copies to `C:\Users\Public\al
 ```bash
 uv run ruff check src tests
 uv run pytest -q
+cd webapp && npm ci && npm run build
 ```
+
+CI (GitHub Actions): `.github/workflows/ci.yml` runs ruff + pytest + webapp build on push/PR to `main`.
 
 ## Status / known gaps
 
