@@ -58,11 +58,28 @@ export function Topbar({ page, onNav, q, setQ, onSearch, onOpenMenu, menuButtonR
 export function Sidebar({ category, setCategory, counts, page, onNav, mobileOpen=false, onClose, menuButtonRef }) {
   const { t } = useI18n()
   const closeBtnRef = useRef(null)
+  const drawerRef = useRef(null)
   const wasOpen = useRef(false)
 
   useEffect(() => {
     if (!mobileOpen) return
-    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); onClose && onClose() } }
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); onClose && onClose(); return }
+      if (e.key !== 'Tab') return
+      const root = drawerRef.current
+      if (!root) return
+      const focusables = root.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')
+      const items = Array.from(focusables).filter(el => !el.disabled && el.offsetParent !== null)
+      if (!items.length) { e.preventDefault(); return }
+      const first = items[0]
+      const last = items[items.length - 1]
+      const active = document.activeElement
+      if (e.shiftKey) {
+        if (active === first || !root.contains(active)) { e.preventDefault(); last.focus() }
+      } else {
+        if (active === last) { e.preventDefault(); first.focus() }
+      }
+    }
     window.addEventListener('keydown', onKey)
     const t = setTimeout(() => { closeBtnRef.current && closeBtnRef.current.focus() }, 0)
     return () => { window.removeEventListener('keydown', onKey); clearTimeout(t) }
@@ -98,7 +115,7 @@ export function Sidebar({ category, setCategory, counts, page, onNav, mobileOpen
       {mobileOpen ? (
         <div className="lg:hidden fixed inset-0 z-50">
           <button className="absolute inset-0 bg-black/50" aria-label="Fechar menu" onClick={onClose} />
-          <aside className="absolute left-0 top-0 bottom-0 w-[280px] max-w-[85vw] bg-[#0f1318] border-r border-[#2b3139] overflow-y-auto" aria-label="Menu mobile">
+          <aside ref={drawerRef} className="absolute left-0 top-0 bottom-0 w-[280px] max-w-[85vw] bg-[#0f1318] border-r border-[#2b3139] overflow-y-auto" aria-label="Menu mobile">
             <div className="h-14 px-3 border-b border-[#2b3139] flex items-center justify-between">
               <span className="font-bold text-sm">Menu</span>
               <button ref={closeBtnRef} onClick={onClose} className="inline-flex items-center justify-center w-9 h-9 rounded-md border border-[#2b3139] bg-[#0b0e11] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#f0b90b]" aria-label="Fechar menu"><X size={16} aria-hidden="true"/></button>
