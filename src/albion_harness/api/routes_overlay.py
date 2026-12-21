@@ -36,6 +36,56 @@ class OverlayOcrAnalyzeRequest(BaseModel):
     mode: str = "zone"
 
 
+class OverlayStateResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    ok: bool = True
+    version: int = OVERLAY_STATE_VERSION
+    ts: float = 0
+    age: float | None = None
+    status: str = "idle"
+    city: str = ""
+    item: str = ""
+    player: str = ""
+    ui: str = ""
+    open_ui: str = ""
+    lines: list[Any] = Field(default_factory=list)
+    anns: list[Any] = Field(default_factory=list)
+    meta: dict[str, Any] = Field(default_factory=dict)
+
+
+class OverlayPostResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    ok: bool = True
+    state: OverlayStateResponse
+
+
+class OverlayHudResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    ok: bool = True
+    city: str = ""
+    item: str = ""
+    gold: int = 0
+    prices: list[Any] = Field(default_factory=list)
+    best_sell: dict[str, Any] | None = None
+    best_buy: dict[str, Any] | None = None
+    flips: list[Any] = Field(default_factory=list)
+    player: dict[str, Any] | None = None
+    danger: dict[str, Any] | None = None
+    advice: str = ""
+
+
+class OverlayOcrAnalyzeResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    ok: bool = True
+    model: str = ""
+    agent: str = ""
+    result: dict[str, Any] = Field(default_factory=dict)
+    meta: dict[str, Any] = Field(default_factory=dict)
+    translation: str = ""
+    anns: list[Any] = Field(default_factory=list)
+    image: dict[str, Any] = Field(default_factory=dict)
+
+
 class OverlayStatePayload(BaseModel):
     model_config = ConfigDict(extra="allow")
 
@@ -142,14 +192,14 @@ def register(app, require_token):
     settings = app.state.settings
     aodp = app.state.aodp
 
-    @app.post("/api/overlay/state")
+    @app.post("/api/overlay/state", response_model=OverlayPostResponse)
     def overlay_state_set(payload: dict[str, Any] | None = None) -> dict[str, Any]:
         # no auth required from local overlay; keeps last snapshot for /live view
         state = _normalize_overlay_state(payload or {})
         app.state.overlay_state = state
         return {"ok": True, "state": state}
 
-    @app.get("/api/overlay/state")
+    @app.get("/api/overlay/state", response_model=OverlayStateResponse)
     def overlay_state_get() -> dict[str, Any]:
         state = dict(getattr(app.state, "overlay_state", {}) or {})
         normalized = _normalize_overlay_state(state) if state else _normalize_overlay_state({})
@@ -160,7 +210,11 @@ def register(app, require_token):
             normalized["age"] = max(0.0, time.time() - float(state.get("ts") or 0))
         return normalized
 
-    @app.post("/api/overlay/hud", dependencies=[Depends(require_token)])
+    @app.post(
+        "/api/overlay/hud",
+        dependencies=[Depends(require_token)],
+        response_model=OverlayHudResponse,
+    )
     def overlay_hud(payload: OverlayHudRequest) -> dict[str, Any]:
         city = str(payload.city or "").strip()
         item = str(payload.item or "").strip().upper()
@@ -260,7 +314,11 @@ def register(app, require_token):
             return fn(prompt, model, thread)
         raise RuntimeError("chat_call not configured")
 
-    @app.post("/api/ocr-analyze", dependencies=[Depends(require_token)])
+    @app.post(
+        "/api/ocr-analyze",
+        dependencies=[Depends(require_token)],
+        response_model=OverlayOcrAnalyzeResponse,
+    )
     def ocr_analyze(payload: OverlayOcrAnalyzeRequest) -> dict[str, Any]:
         lines = _parse_ocr_lines(payload.lines)
         text = str(payload.text or "").strip()
