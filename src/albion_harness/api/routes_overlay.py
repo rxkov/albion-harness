@@ -13,33 +13,97 @@ from albion_harness.flip import routes as flip_routes
 from albion_harness.intel import danger_score
 from albion_harness.overlay import build_annotations, detect_city
 
+OVERLAY_STATE_VERSION = 1
+
+
+def _normalize_overlay_state(payload: Any) -> dict[str, Any]:
+    if payload is None:
+        payload = {}
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=422, detail="payload deve ser um objeto JSON")
+
+    def _txt(key: str, max_len: int = 200) -> str:
+        v = payload.get(key)
+        if v is None:
+            return ""
+        if not isinstance(v, (str, int, float, bool)):
+            raise HTTPException(status_code=422, detail=f"{key} deve ser texto")
+        return str(v).strip()[:max_len]
+
+    lines = payload.get("lines")
+    if lines is None:
+        lines_out: list[Any] = []
+    elif isinstance(lines, list):
+        lines_out = lines[:300]
+    else:
+        raise HTTPException(status_code=422, detail="lines deve ser uma lista")
+
+    anns = payload.get("anns")
+    if anns is None:
+        anns_out: list[Any] = []
+    elif isinstance(anns, list):
+        anns_out = anns[:20]
+    else:
+        raise HTTPException(status_code=422, detail="anns deve ser uma lista")
+
+    meta = payload.get("meta")
+    if meta is None:
+        meta_out: dict[str, Any] = {}
+    elif isinstance(meta, dict):
+        meta_out = meta
+    else:
+        raise HTTPException(status_code=422, detail="meta deve ser um objeto")
+
+    # accept ui/open_ui aliases
+    ui = _txt("ui", 80) or _txt("open_ui", 80)
+    status = _txt("status", 40) or "idle"
+    version = payload.get("version", OVERLAY_STATE_VERSION)
+    if not isinstance(version, int) or isinstance(version, bool) or version < 1:
+        raise HTTPException(status_code=422, detail="version deve ser inteiro >= 1")
+
+    state: dict[str, Any] = {
+        "ok": True,
+        "version": version,
+        "ts": time.time(),
+        "status": status,
+        "city": _txt("city", 80),
+        "item": _txt("item", 80).upper(),
+        "player": _txt("player", 120),
+        "ui": ui,
+        "open_ui": ui,
+        "lines": lines_out,
+        "anns": anns_out,
+        "meta": meta_out,
+    }
+
+    # preserve known extra fields (tolerate extras) with safe scalar/object passthrough
+    for k, v in payload.items():
+        if k not in state:
+            state[k] = v
+    return state
+
 
 def register(app, require_token):
     settings = app.state.settings
     aodp = app.state.aodp
 
     @app.post("/api/overlay/state")
-    def overlay_state_set(payload: dict[str, Any]) -> dict[str, Any]:
+    def overlay_state_set(payload: dict[str, Any] | None = None) -> dict[str, Any]:
         # no auth required from local overlay; keeps last snapshot for /live view
-        payload = payload or {}
-        payload["ts"] = time.time()
-        payload["ok"] = True
-        # cap size
-        lines = payload.get("lines") or []
-        if isinstance(lines, list) and len(lines) > 300:
-            payload["lines"] = lines[:300]
-        anns = payload.get("anns") or []
-        if isinstance(anns, list) and len(anns) > 20:
-            payload["anns"] = anns[:20]
-        app.state.overlay_state = payload
-        return {"ok": True}
+        state = _normalize_overlay_state(payload or {})
+        app.state.overlay_state = state
+        return {"ok": True, "state": state}
 
     @app.get("/api/overlay/state")
     def overlay_state_get() -> dict[str, Any]:
         state = dict(getattr(app.state, "overlay_state", {}) or {})
-        state.setdefault("ok", True)
-        state["age"] = max(0.0, time.time() - float(state.get("ts") or 0))
-        return state
+        normalized = _normalize_overlay_state(state) if state else _normalize_overlay_state({})
+        normalized["age"] = max(0.0, time.time() - float(normalized.get("ts") or 0))
+        # preserve original ts/age semantics
+        if state.get("ts"):
+            normalized["ts"] = state["ts"]
+            normalized["age"] = max(0.0, time.time() - float(state.get("ts") or 0))
+        return normalized
 
     @app.post("/api/overlay/hud", dependencies=[Depends(require_token)])
     def overlay_hud(payload: dict[str, Any]) -> dict[str, Any]:
