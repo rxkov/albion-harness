@@ -110,3 +110,20 @@ def test_chat_uses_injected_provider(tmp_path):
     assert body["ok"] is True
     assert body["answer"] == "ok-resposta"
     assert provider.calls[0]["thread"] == "geral"
+
+
+def test_chat_provider_registry_default(tmp_path):
+    from albion_harness.api.chat_provider import build_chat_provider
+    s = Settings(token="", port=8765, price_ttl=300, db_path=tmp_path / "h.db", data_dir=tmp_path)
+    p = build_chat_provider("opencode", s, type("S", (), {})())
+    assert p.__class__.__name__ == "OpenCodeChatProvider"
+
+
+def test_chat_provider_registry_unknown(tmp_path):
+    from albion_harness.api.chat_provider import build_chat_provider
+    s = Settings(token="", port=8765, price_ttl=300, db_path=tmp_path / "h.db", data_dir=tmp_path)
+    try:
+        build_chat_provider("nope", s, type("S", (), {})())
+        assert False, "expected ValueError"
+    except ValueError as e:
+        assert "unknown chat provider" in str(e)

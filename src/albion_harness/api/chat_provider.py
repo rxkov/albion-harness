@@ -192,3 +192,10 @@ def json_dumps_safe(value: Any) -> str:
         return json.dumps(value, ensure_ascii=False)
     except Exception:
         return str(value)
+
+
+def build_chat_provider(name: str, settings, state: Any) -> ChatProvider:
+    key = (name or "opencode").strip().lower()
+    if key in {"opencode", "open-code", "default"}:
+        return OpenCodeChatProvider(settings, state)
+    raise ValueError(f"unknown chat provider: {name}")

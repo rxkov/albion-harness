@@ -58,6 +58,7 @@ class Settings:
     chat_model: str = "opencode/iceman-free"
     opencode_base: str = "http://127.0.0.1:4097"
     chat_agent: str = "albion-market"
+    chat_provider: str = "opencode"
     ocr_min_interval: float = 15.0
     ocr_cache_ttl: float = 120.0
     chat_cooldown_default: int = 300
@@ -89,6 +90,7 @@ class Settings:
             ),
             opencode_base=os.getenv("HARNESS_OPENCODE_BASE", "http://127.0.0.1:4097"),
             chat_agent=os.getenv("HARNESS_CHAT_AGENT", "albion-market"),
+            chat_provider=os.getenv("HARNESS_CHAT_PROVIDER", "opencode"),
             ocr_min_interval=_env_float("HARNESS_OCR_MIN_INTERVAL", 15.0),
             ocr_cache_ttl=_env_float("HARNESS_OCR_CACHE_TTL", 120.0),
             chat_cooldown_default=_env_int("HARNESS_CHAT_COOLDOWN", 300),
