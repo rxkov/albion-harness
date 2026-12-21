@@ -17,6 +17,25 @@ from albion_harness.overlay import build_annotations, detect_city
 OVERLAY_STATE_VERSION = 1
 
 
+class OverlayHudRequest(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    city: str = ""
+    item: str = ""
+    player: str = ""
+
+
+class OverlayOcrAnalyzeRequest(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    lines: list[Any] | None = None
+    text: str = ""
+    image: dict[str, Any] | None = None
+    city: str = ""
+    zone: str = ""
+    mode: str = "zone"
+
+
 class OverlayStatePayload(BaseModel):
     model_config = ConfigDict(extra="allow")
 
@@ -142,10 +161,10 @@ def register(app, require_token):
         return normalized
 
     @app.post("/api/overlay/hud", dependencies=[Depends(require_token)])
-    def overlay_hud(payload: dict[str, Any]) -> dict[str, Any]:
-        city = str(payload.get("city") or "").strip()
-        item = str(payload.get("item") or "").strip().upper()
-        player = str(payload.get("player") or "").strip()
+    def overlay_hud(payload: OverlayHudRequest) -> dict[str, Any]:
+        city = str(payload.city or "").strip()
+        item = str(payload.item or "").strip().upper()
+        player = str(payload.player or "").strip()
         out: dict[str, Any] = {
             "ok": True,
             "city": city,
@@ -242,16 +261,16 @@ def register(app, require_token):
         raise RuntimeError("chat_call not configured")
 
     @app.post("/api/ocr-analyze", dependencies=[Depends(require_token)])
-    def ocr_analyze(payload: dict[str, Any]) -> dict[str, Any]:
-        lines = _parse_ocr_lines(payload.get("lines"))
-        text = str(payload.get("text") or "").strip()
+    def ocr_analyze(payload: OverlayOcrAnalyzeRequest) -> dict[str, Any]:
+        lines = _parse_ocr_lines(payload.lines)
+        text = str(payload.text or "").strip()
         if not text and lines:
             text = "\n".join(line["text"] for line in lines)
         if not text:
             raise HTTPException(status_code=422, detail="texto OCR vazio")
         if len(text) > 12000:
             text = text[:12000]
-        image = payload.get("image") if isinstance(payload.get("image"), dict) else {}
+        image = payload.image if isinstance(payload.image, dict) else {}
         try:
             img_w = int(image.get("w") or 0) or 1024
             img_h = int(image.get("h") or 0) or 768
@@ -259,7 +278,7 @@ def register(app, require_token):
             img_w, img_h = 1024, 768
         img_w = max(64, min(img_w, 16384))
         img_h = max(64, min(img_h, 16384))
-        city = str(payload.get("city") or "").strip() or detect_city(lines)
+        city = str(payload.city or "").strip() or detect_city(lines)
         system = (
             "Você analisa OCR da tela do Albion Online. "
             "Responda SOMENTE JSON válido, sem markdown. "
