@@ -39,6 +39,7 @@ def register(app, require_token):
                 x.get("item") == entry["item"]
                 and x.get("city") == entry["city"]
                 and x.get("kind") == entry["kind"]
+                and int(x.get("quality") or 1) == entry["quality"]
             )
         ]
         items.append(entry)
@@ -47,7 +48,9 @@ def register(app, require_token):
         return {"ok": True, "items": items}
 
     @app.delete("/api/watchlist", dependencies=[Depends(require_token)])
-    def watchlist_delete(item: str = "", city: str = "", kind: str = "") -> dict[str, Any]:
+    def watchlist_delete(
+        item: str = "", city: str = "", kind: str = "", quality: int | None = None
+    ) -> dict[str, Any]:
         items = [
             x
             for x in _watch_read()
@@ -55,6 +58,7 @@ def register(app, require_token):
                 (not item or x.get("item") == item)
                 and (not city or x.get("city") == city)
                 and (not kind or x.get("kind") == kind)
+                and (quality is None or int(x.get("quality") or 1) == quality)
             )
         ]
         _watch_write(items)
@@ -67,8 +71,9 @@ def register(app, require_token):
             item = str(w.get("item") or "")
             if not ITEM_RE.match(item):
                 continue
+            quality = int(w.get("quality") or 1)
             try:
-                data = aodp.fetch_prices(item)
+                data = aodp.fetch_prices(item, quality=quality)
             except Exception:
                 continue
             city = str(w.get("city") or "")
@@ -88,7 +93,7 @@ def register(app, require_token):
                     hit = {"city": r.get("city"), "price": buy, "side": "buy"}
                     break
             if hit:
-                out.append({"watch": w, "hit": hit, "item": item})
+                out.append({"watch": {**w, "quality": quality}, "hit": hit, "item": item})
         return {"ok": True, "alerts": out, "count": len(out)}
 
     @app.get("/api/ignorelist", dependencies=[Depends(require_token)])

@@ -8,8 +8,11 @@ import { api, fmt, fmtInt, ago, iconUrl, jstr } from './lib/api'
 function useHashRoute() {
   const read = () => {
     const h = (location.hash || '').replace(/^#/, '')
-    const path = h || location.pathname || '/'
-    if (path.startsWith('/item/')) return { page: 'item', item: decodeURIComponent(path.slice(6)) }
+    const raw = h || location.pathname || '/'
+    const [pathPart, queryPart] = raw.split('?')
+    const path = pathPart || '/'
+    const qp = new URLSearchParams(queryPart || '')
+    if (path.startsWith('/item/')) return { page: 'item', item: decodeURIComponent(path.slice(6)), quality: Math.max(1, Math.min(5, +(qp.get('q')||1)||1)) }
     if (path.startsWith('/tools')) return { page: 'tools' }
     if (path.startsWith('/live')) return { page: 'live' }
     if (path.startsWith('/market')) return { page: 'market' }
@@ -22,8 +25,9 @@ function useHashRoute() {
     window.addEventListener('popstate', fn)
     return () => { window.removeEventListener('hashchange', fn); window.removeEventListener('popstate', fn) }
   }, [])
-  const nav = (page, item) => {
-    const next = page==='item' ? `#/item/${encodeURIComponent(item)}` : (page==='home' ? '#/' : `#/${page}`)
+  const nav = (page, item, quality) => {
+    const q = quality ? `?q=${encodeURIComponent(String(quality))}` : ''
+    const next = page==='item' ? `#/item/${encodeURIComponent(item)}${q}` : (page==='home' ? '#/' : `#/${page}`)
     if (location.hash !== next) location.hash = next
     else setR(read())
   }
@@ -127,6 +131,7 @@ export default function App() {
   const [history, setHistory] = useState(null)
   const [histCity, setHistCity] = useState('Caerleon')
   const [rangeDays, setRangeDays] = useState(7)
+  const [quality, setQuality] = useState(1)
   const [error, setError] = useState('')
 
   const loadCatalog = async (cat=category, query='') => {
@@ -151,6 +156,8 @@ export default function App() {
 
   useEffect(()=>{ if(route.page==='home' || route.page==='market') loadCatalog(category,'').catch(e=>setError(String(e.message||e))) },[category])
 
+  useEffect(()=>{ if (route.page==='item' && route.quality) setQuality(route.quality) }, [route.page, route.item, route.quality])
+
   useEffect(()=>{ (async()=>{
     if (route.page!=='item' || !route.item) return
     setPrices(null); setHistory(null); setError('')
@@ -158,15 +165,15 @@ export default function App() {
     try {
       const scale = rangeDays<=1?1:rangeDays<=7?6:24
       const [pr, hi] = await Promise.all([
-        api('/api/prices?item='+encodeURIComponent(name)+'&quality=1'),
-        api('/api/history?item='+encodeURIComponent(name)+'&time_scale='+scale).catch(()=>({series:[]})),
+        api('/api/prices?item='+encodeURIComponent(name)+'&quality='+encodeURIComponent(String(quality))),
+        api('/api/history?item='+encodeURIComponent(name)+'&time_scale='+scale+'&quality='+encodeURIComponent(String(quality))).catch(()=>({series:[]})),
       ])
       setPrices(pr); setHistory(hi)
       const withPts = (hi.series||[]).find(s=>s.points?.length); if (withPts) setHistCity(withPts.city)
     } catch(e){ setError(String(e.message||e)) }
-  })() },[route.page, route.item, rangeDays])
+  })() },[route.page, route.item, rangeDays, quality])
 
-  const onOpen = (id) => nav('item', id)
+  const onOpen = (id) => nav('item', id, quality || 1)
   const onSearch = async (query) => {
     const qq=(query||'').trim(); setQ(qq); nav('market');
     try {
@@ -224,14 +231,14 @@ export default function App() {
 
           {route.page==='tools' && <ToolsPage goldPrice={goldPrice} />}
           {route.page==='live' && <LivePage />}
-          {route.page==='item' && <ItemPage id={route.item} prices={prices} history={history} histCity={histCity} setHistCity={setHistCity} rangeDays={rangeDays} setRangeDays={setRangeDays} onBack={()=>nav('market')} />}
+          {route.page==='item' && <ItemPage id={route.item} quality={quality} setQuality={(q)=>{ setQuality(q); nav('item', route.item, q) }} prices={prices} history={history} histCity={histCity} setHistCity={setHistCity} rangeDays={rangeDays} setRangeDays={setRangeDays} onBack={()=>nav('market')} />}
         </main>
       </div>
     </div>
   )
 }
 
-function ItemPage({ id, prices, history, histCity, setHistCity, rangeDays, setRangeDays, onBack }) {
+function ItemPage({ id, quality, setQuality, prices, history, histCity, setHistCity, rangeDays, setRangeDays, onBack }) {
   const rows = (prices?.cities||[]).filter(r=>r.sell_price_min>0 || r.buy_price_max>0)
   const asks = rows.filter(r=>r.sell_price_min>0).sort((a,b)=>a.sell_price_min-b.sell_price_min)
   const bids = rows.filter(r=>r.buy_price_max>0).sort((a,b)=>b.buy_price_max-a.buy_price_max)
@@ -267,6 +274,15 @@ function ItemPage({ id, prices, history, histCity, setHistCity, rangeDays, setRa
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-2xl font-extrabold tracking-tight">{name}</h1>
               <span className="px-2 py-1 rounded text-[11px] font-mono font-bold bg-[#2b3139] text-[#d1d4dc]">{id}</span>
+              <span className="px-2 py-1 rounded text-[11px] font-mono font-bold bg-[#1e3a2f] text-[#0ecb81]">Q{quality || prices?.quality || 1}</span>
+              {String(id).includes('@') ? <span className="px-2 py-1 rounded text-[11px] font-mono font-bold bg-[#2a2235] text-[#c4a7f5]">ENCHANT @{String(id).split('@').pop()}</span> : null}
+            </div>
+            <div className="mt-2 flex items-center gap-2 flex-wrap">
+              <span className="text-[11px] uppercase tracking-wider text-[#848e9c]">Quality</span>
+              {[1,2,3,4,5].map(q => (
+                <button key={q} onClick={()=>setQuality(q)} className={`px-2.5 py-1 rounded text-xs font-bold border ${(quality||1)===q?'bg-[#0ecb81] text-[#0b0e11] border-[#0ecb81]':'bg-[#0b0e11] text-[#848e9c] border-[#2b3139] hover:text-[#eaecef]'}`}>Q{q}</button>
+              ))}
+              <span className="text-[11px] text-[#848e9c] ml-2">Item: <span className="font-mono text-[#eaecef]">{prices?.item || id}</span></span>
             </div>
             <div className="mt-2 flex items-end gap-3 flex-wrap">
               <div className="text-3xl font-extrabold font-mono">{last!=null ? fmtInt(last) : '—'}</div>
