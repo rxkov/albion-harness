@@ -58,10 +58,14 @@ def create_app(
         app.mount("/app/assets", StaticFiles(directory=str(dist_assets)), name="app-assets")
     app.state.overlay_state = {
         "ok": True,
+        "version": 1,
         "ts": 0,
         "status": "idle",
         "city": "",
         "item": "",
+        "player": "",
+        "ui": "",
+        "open_ui": "",
         "lines": [],
         "anns": [],
         "meta": {},
