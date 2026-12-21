@@ -21,6 +21,9 @@ export default function App() {
   const [rangeDays, setRangeDays] = useState(7)
   const [quality, setQuality] = useState(1)
   const [error, setError] = useState('')
+  const [itemLoading, setItemLoading] = useState(false)
+  const [itemError, setItemError] = useState('')
+  const [refreshKey, setRefreshKey] = useState(0)
 
   const loadCatalog = async (cat=category, query='') => {
     const p = new URLSearchParams()
@@ -48,18 +51,19 @@ export default function App() {
 
   useEffect(()=>{ (async()=>{
     if (route.page!=='item' || !route.item) return
-    setPrices(null); setHistory(null); setError('')
+    setPrices(null); setHistory(null); setItemError('')
+    setItemLoading(true)
     const name = route.item
     try {
       const scale = rangeDays<=1?1:rangeDays<=7?6:24
       const [pr, hi] = await Promise.all([
         api('/api/prices?item='+encodeURIComponent(name)+'&quality='+encodeURIComponent(String(quality))),
-        api('/api/history?item='+encodeURIComponent(name)+'&time_scale='+scale+'&quality='+encodeURIComponent(String(quality))).catch(()=>({series:[]})),
+        api('/api/history?item='+encodeURIComponent(name)+'&time_scale='+scale+'&quality='+encodeURIComponent(String(quality))).catch(()=>({series:[], error:String('')})),
       ])
       setPrices(pr); setHistory(hi)
       const withPts = (hi.series||[]).find(s=>s.points?.length); if (withPts) setHistCity(withPts.city)
-    } catch(e){ setError(String(e.message||e)) }
-  })() },[route.page, route.item, rangeDays, quality])
+    } catch(e){ setItemError(String(e.message||e)) } finally { setItemLoading(false) }
+  })() },[route.page, route.item, rangeDays, quality, refreshKey])
 
   const onOpen = (id) => nav('item', id, quality || 1)
   const onSearch = async (query) => {
@@ -87,7 +91,7 @@ export default function App() {
 
           {route.page==='tools' && <ToolsPage goldPrice={goldPrice} onOpenItem={(id)=>nav('item', id, quality || 1)} />}
           {route.page==='live' && <LivePage />}
-          {route.page==='item' && <ItemPage id={route.item} quality={quality} setQuality={(q)=>{ setQuality(q); nav('item', route.item, q) }} prices={prices} history={history} histCity={histCity} setHistCity={setHistCity} rangeDays={rangeDays} setRangeDays={setRangeDays} onBack={()=>nav('market')} />}
+          {route.page==='item' && <ItemPage id={route.item} quality={quality} setQuality={(q)=>{ setQuality(q); nav('item', route.item, q) }} onChangeEnchant={(en)=>{ const base = String(route.item||'').split('@')[0]; const next = en>0 ? base+'@'+en : base; nav('item', next, quality||1) }} prices={prices} history={history} histCity={histCity} setHistCity={setHistCity} rangeDays={rangeDays} setRangeDays={setRangeDays} onBack={()=>nav('market')} onRefresh={()=>setRefreshKey(k=>k+1)} loading={itemLoading} error={itemError} />}
         </main>
       </div>
     </div>
