@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from albion_harness import __version__
 from albion_harness.aodp import AodpClient
+from albion_harness.api.chat_provider import build_chat_provider
 from albion_harness.api.common import WEB_DIR, require_token_factory
 from albion_harness.api.routes_builds import register as register_builds
 from albion_harness.api.routes_catalog import register as register_catalog
@@ -55,7 +56,9 @@ def create_app(
     app.state.settings = settings
     app.state.catalog = catalog
     app.state.aodp = aodp
-    app.state.chat_provider = chat_provider
+    app.state.chat_provider = chat_provider or build_chat_provider(
+        settings.chat_provider, settings, app.state
+    )
     assets = WEB_DIR / "assets"
     if assets.exists():
         app.mount("/assets", StaticFiles(directory=str(assets)), name="assets")
