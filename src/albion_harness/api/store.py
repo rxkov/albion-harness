@@ -17,6 +17,17 @@ MAX_ITEM_ID_LEN = 64
 
 log = logging.getLogger(__name__)
 
+_quarantine_count = 0
+
+
+def quarantine_count() -> int:
+    return _quarantine_count
+
+
+def _inc_quarantine() -> None:
+    global _quarantine_count
+    _quarantine_count += 1
+
 
 class StoreError(ValueError):
     pass
@@ -75,6 +86,7 @@ def load_json_list(data_dir: Path, name: str) -> list[dict[str, Any]]:
 
 
 def _quarantine_corrupt(path: Path, reason: str) -> list[dict[str, Any]]:
+    _inc_quarantine()
     ts = time.strftime("%Y%m%dT%H%M%S", time.gmtime())
     backup = path.with_name(f"{path.stem}.corrupt-{ts}{path.suffix}")
     try:

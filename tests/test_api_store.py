@@ -6,6 +6,11 @@ import threading
 from fastapi.testclient import TestClient
 
 from albion_harness.api import create_app
+from albion_harness.api.store import (
+    load_json_list,
+    quarantine_count,
+    save_json_list,
+)
 from albion_harness.config import Settings
 
 
@@ -160,7 +165,6 @@ def test_list_limit_enforced(tmp_path):
     c = make_client(tmp_path)
     # create 501 builds (limit 500)
     # Directly write 500 then add one more via API to confirm cap behavior.
-    from albion_harness.api.store import save_json_list
 
     save_json_list(
         tmp_path,
@@ -174,3 +178,11 @@ def test_list_limit_enforced(tmp_path):
     assert r.status_code == 200
     # capped at 500
     assert len(r.json()["items"]) == 500
+
+
+def test_quarantine_count_increments(tmp_path):
+    before = quarantine_count()
+    p = tmp_path / "bad.json"
+    p.write_text("{broken", encoding="utf-8")
+    assert load_json_list(tmp_path, "bad") == []
+    assert quarantine_count() == before + 1
