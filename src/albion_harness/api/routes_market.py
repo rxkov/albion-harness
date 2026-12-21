@@ -184,6 +184,7 @@ def register(app, require_token):
         items: str | None = Query(None),
         tax: float = Query(0.08, ge=0.0, le=1.0),
         limit: int = Query(8, ge=1, le=20),
+        quality: int = Query(1, ge=1, le=5),
     ) -> dict[str, Any]:
 
         default_items = [
@@ -201,14 +202,24 @@ def register(app, require_token):
             "T4_MEAL_STEW",
             "T4_MOUNT_HORSE",
         ]
-        names = [s.strip() for s in (items.split(",") if items else default_items) if s.strip()]
-        names = [n for n in names if ITEM_RE.match(n)][:20]
+        raw_names = [s.strip() for s in (items.split(",") if items else default_items) if s.strip()]
+        norms: list[dict[str, Any]] = []
+        for n in raw_names:
+            if not ITEM_RE.match(n):
+                continue
+            try:
+                norms.append(normalize_market_item(n, quality))
+            except Exception:
+                continue
+        names = norms[:20]
         out: list[dict[str, Any]] = []
         stale_any = False
 
-        def _one(name: str) -> tuple[bool, dict[str, Any] | None]:
+        def _one(norm: dict[str, Any]) -> tuple[bool, dict[str, Any] | None]:
+            name = norm["item_id"]
+            q = int(norm.get("quality") or quality)
             try:
-                data = aodp.fetch_prices(name)
+                data = aodp.fetch_prices(name, quality=q)
             except UpstreamError:
                 return False, None
             stale = bool(data.get("stale"))
@@ -249,6 +260,8 @@ def register(app, require_token):
                 "item": name,
                 "name": label,
                 "tier": tier,
+                "quality": q,
+                "enchant": norm.get("enchant", 0),
                 "best_route": top,
                 "best_ask": (
                     {"city": best_ask["city"], "price": best_ask["sell_price_min"]}
@@ -279,4 +292,9 @@ def register(app, require_token):
             ),
             reverse=True,
         )
-        return {"stale": stale_any, "count": len(out[:limit]), "items": out[:limit]}
+        return {
+            "quality": quality,
+            "stale": stale_any,
+            "count": len(out[:limit]),
+            "items": out[:limit],
+        }
