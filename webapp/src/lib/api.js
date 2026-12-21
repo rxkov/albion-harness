@@ -1,11 +1,29 @@
+/**
+ * Minimal API client for the local harness backend.
+ * @typedef {{detail?: string, error?: string}} ApiErrorShape
+ */
+
 export async function api(path, opts = {}) {
   const res = await fetch(path, { headers: { 'Accept': 'application/json', ...(opts.headers || {}) }, ...opts })
   const text = await res.text()
   let data = null
   try { data = text ? JSON.parse(text) : null } catch { data = { raw: text } }
-  if (!res.ok) throw new Error((data && (data.detail || data.error)) || `HTTP ${res.status}`)
+  if (!res.ok) {
+    const msg = (data && (data.detail || data.error)) || `HTTP ${res.status}`
+    const err = new Error(msg)
+    err.status = res.status
+    err.data = data
+    throw err
+  }
   return data
 }
+
+export const get = (path) => api(path)
+export async function post(path, body) {
+  return api(path, { method:'POST', headers:{'Content-Type':'application/json'}, body: jstr(body) })
+}
+export async function del(path) { return api(path, { method:'DELETE' }) }
+
 export const fmt = (n) => (n == null || Number.isNaN(+n)) ? '—' : (+n).toLocaleString('pt-BR', { maximumFractionDigits: 2 })
 export const fmtInt = (n) => (n == null || Number.isNaN(+n)) ? '—' : Math.round(+n).toLocaleString('pt-BR')
 export function ago(iso) {
@@ -33,7 +51,3 @@ export function jstr(obj) {
   const keys = Object.keys(obj)
   return '{' + keys.map(k => jstr(k)+':'+jstr(obj[k])).join(',') + '}'
 }
-export async function post(path, body) {
-  return api(path, { method:'POST', headers:{'Content-Type':'application/json'}, body: jstr(body) })
-}
-export async function del(path) { return api(path, { method:'DELETE' }) }
