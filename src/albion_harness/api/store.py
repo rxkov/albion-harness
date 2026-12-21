@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import time
 from collections.abc import Iterator
@@ -13,6 +14,8 @@ from fastapi import HTTPException
 MAX_LIST_ITEMS = 2000
 MAX_TEXT_LEN = 2000
 MAX_ITEM_ID_LEN = 64
+
+log = logging.getLogger(__name__)
 
 
 class StoreError(ValueError):
@@ -83,7 +86,12 @@ def _quarantine_corrupt(path: Path, reason: str) -> list[dict[str, Any]]:
             path.unlink(missing_ok=True)  # type: ignore[arg-type]
         except Exception:
             pass
-    print(f"[store] quarantined corrupt {path.name} ({reason}) -> {backup.name}")
+    log.warning(
+        "quarantined corrupt store file name=%s reason=%s backup=%s",
+        path.name,
+        reason,
+        backup.name,
+    )
     return []
 
 
