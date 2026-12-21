@@ -23,16 +23,26 @@ def register(app, require_token):
                     return base
         except Exception:
             pass
-        # auto-start local opencode serve (user asked not to run anything manually)
+
+        if not settings.chat_autostart:
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    "chat indisponível: opencode não está acessível. "
+                    "Inicie manualmente com 'opencode serve --port 4097 --hostname 127.0.0.1' "
+                    "ou habilite HARNESS_CHAT_AUTOSTART=1."
+                ),
+            )
+
+        # auto-start local opencode serve only when explicitly enabled
         port = base.rsplit(":", 1)[-1]
         if not port.isdigit():
             port = "4097"
-        log = open("/tmp/opencode-serve.log", "ab")
         subprocess.Popen(
             ["opencode", "serve", "--port", port, "--hostname", "127.0.0.1"],
             cwd=str(Path.cwd()),
-            stdout=log,
-            stderr=log,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
             start_new_session=True,
         )
         deadline = time.time() + 15
@@ -45,7 +55,10 @@ def register(app, require_token):
                         return base
             except Exception:
                 pass
-        return base
+        raise HTTPException(
+            status_code=503,
+            detail="chat indisponível: falha ao iniciar opencode (autostart habilitado).",
+        )
 
     def _opencode_chat(prompt: str, model: str, thread: str = "geral") -> str:
         base = _ensure_opencode()
@@ -70,7 +83,7 @@ def register(app, require_token):
                 pass
 
         before_ids: set[str] = set()
-        with httpx.Client(timeout=20.0) as client:
+        with httpx.Client(timeout=float(settings.chat_timeout or 20.0)) as client:
             session_id = None if ephemeral else sessions.get(thread)
             if session_id:
                 chk = client.get(f"{base}/session/{session_id}")
@@ -190,6 +203,10 @@ def register(app, require_token):
 
     @app.post("/api/chat", dependencies=[Depends(require_token)])
     def chat(payload: dict[str, Any]) -> dict[str, Any]:
+        if not settings.chat_enabled:
+            raise HTTPException(
+                status_code=503, detail="chat desabilitado (HARNESS_CHAT_ENABLED=0)"
+            )
         message = str(payload.get("message") or "").strip()
         if not message:
             raise HTTPException(status_code=422, detail="mensagem vazia")
@@ -248,8 +265,13 @@ def register(app, require_token):
         model = settings.chat_model
         try:
             out = _opencode_chat(prompt, model, thread=thread)
+        except HTTPException:
+            raise
         except Exception as exc:  # noqa: BLE001
-            raise HTTPException(status_code=502, detail=f"falha ao chamar opencode: {exc}") from exc
+            raise HTTPException(
+                status_code=503,
+                detail="falha ao chamar opencode: serviço indisponível ou timeout",
+            ) from exc
 
         out = (out or "").strip()
         if not out:
