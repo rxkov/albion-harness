@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useRef } from 'react'
 import { Home, LineChart, Wrench, Radio, Search, Menu, X } from 'lucide-react'
 import { useI18n } from '../lib/i18n.jsx'
 
@@ -7,7 +7,7 @@ const CATS = [
   ['offhand','offhand'], ['capes','capes'], ['potions','potions'], ['food','food'], ['mounts','mounts'],
 ]
 
-export function Topbar({ page, onNav, q, setQ, onSearch, onOpenMenu }) {
+export function Topbar({ page, onNav, q, setQ, onSearch, onOpenMenu, menuButtonRef, mobileOpen=false }) {
   const { t, lang, setLang } = useI18n()
   const item = (id, label, Icon) => (
     <button onClick={()=>onNav(id)} className={`inline-flex items-center gap-2 px-3 py-2 rounded-md text-sm font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#f0b90b] ${page===id?'bg-[#2b3139] text-[#f5f5f5]':'text-[#aeb4bc] hover:text-white hover:bg-[#1e2329]'}`}>
@@ -16,7 +16,7 @@ export function Topbar({ page, onNav, q, setQ, onSearch, onOpenMenu }) {
   )
   return (
     <header className="sticky top-0 z-40 h-14 bg-[#181a20] border-b border-[#2b3139] flex items-center gap-2 md:gap-3 px-3 md:px-4">
-      <button onClick={onOpenMenu} className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-md border border-[#2b3139] bg-[#0b0e11] text-[#eaecef] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#f0b90b]" aria-label="Abrir menu" aria-expanded="false">
+      <button ref={menuButtonRef} onClick={onOpenMenu} className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-md border border-[#2b3139] bg-[#0b0e11] text-[#eaecef] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#f0b90b]" aria-label="Abrir menu" aria-expanded={mobileOpen ? 'true' : 'false'}>
         <Menu size={16} aria-hidden="true" />
       </button>
       <button onClick={()=>onNav('home')} className="flex items-center gap-2 pr-2 md:pr-3 mr-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#f0b90b] rounded" aria-label="Ir para início">
@@ -55,8 +55,26 @@ export function Topbar({ page, onNav, q, setQ, onSearch, onOpenMenu }) {
   )
 }
 
-export function Sidebar({ category, setCategory, counts, page, onNav, mobileOpen=false, onClose }) {
+export function Sidebar({ category, setCategory, counts, page, onNav, mobileOpen=false, onClose, menuButtonRef }) {
   const { t } = useI18n()
+  const closeBtnRef = useRef(null)
+  const wasOpen = useRef(false)
+
+  useEffect(() => {
+    if (!mobileOpen) return
+    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); onClose && onClose() } }
+    window.addEventListener('keydown', onKey)
+    const t = setTimeout(() => { closeBtnRef.current && closeBtnRef.current.focus() }, 0)
+    return () => { window.removeEventListener('keydown', onKey); clearTimeout(t) }
+  }, [mobileOpen, onClose])
+
+  useEffect(() => {
+    if (mobileOpen) { wasOpen.current = true; return }
+    if (wasOpen.current) {
+      wasOpen.current = false
+      if (menuButtonRef && menuButtonRef.current) menuButtonRef.current.focus()
+    }
+  }, [mobileOpen, menuButtonRef])
   const content = (
     <div className="p-3">
       <div className="px-2 py-2 text-[11px] font-bold uppercase tracking-wider text-[#848e9c]">{t('market')}</div>
@@ -83,7 +101,7 @@ export function Sidebar({ category, setCategory, counts, page, onNav, mobileOpen
           <aside className="absolute left-0 top-0 bottom-0 w-[280px] max-w-[85vw] bg-[#0f1318] border-r border-[#2b3139] overflow-y-auto" aria-label="Menu mobile">
             <div className="h-14 px-3 border-b border-[#2b3139] flex items-center justify-between">
               <span className="font-bold text-sm">Menu</span>
-              <button onClick={onClose} className="inline-flex items-center justify-center w-9 h-9 rounded-md border border-[#2b3139] bg-[#0b0e11] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#f0b90b]" aria-label="Fechar menu"><X size={16} aria-hidden="true"/></button>
+              <button ref={closeBtnRef} onClick={onClose} className="inline-flex items-center justify-center w-9 h-9 rounded-md border border-[#2b3139] bg-[#0b0e11] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#f0b90b]" aria-label="Fechar menu"><X size={16} aria-hidden="true"/></button>
             </div>
             <div className="p-3 border-b border-[#2b3139]">
               <div className="px-2 py-2 text-[11px] font-bold uppercase tracking-wider text-[#848e9c]">Páginas</div>
