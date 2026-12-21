@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import re
 import secrets
 from pathlib import Path
@@ -67,25 +66,3 @@ def require_token_factory(settings):
             raise HTTPException(status_code=401, detail="token inválido")
 
     return require_token
-
-
-def json_store(data_dir: Path, name: str) -> Path:
-    p = data_dir / f"{name}.json"
-    p.parent.mkdir(parents=True, exist_ok=True)
-    return p
-
-
-def json_read(data_dir: Path, name: str) -> list[dict[str, Any]]:
-    p = json_store(data_dir, name)
-    if not p.exists():
-        return []
-    try:
-        data = json.loads(p.read_text(encoding="utf-8"))
-        return data if isinstance(data, list) else []
-    except Exception:
-        return []
-
-
-def json_write(data_dir: Path, name: str, items: list[dict[str, Any]]) -> None:
-    body = json.dumps(items, ensure_ascii=False, indent=2)
-    json_store(data_dir, name).write_text(body, encoding="utf-8")
