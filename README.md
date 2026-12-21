@@ -183,6 +183,21 @@ CI (GitHub Actions): `.github/workflows/ci.yml` runs ruff + pytest + webapp buil
 
 Internal/experimental. Check Albion/AODP/Gameinfo data terms before commercial redistribution.
 
+
+## Smoke local (API + SPA + overlay state)
+
+Com o servidor rodando (`python -m albion_harness serve --db data/harness.db --port 8765`):
+
+```bash
+./scripts/smoke.sh http://127.0.0.1:8765
+```
+
+O smoke cobre: `/api/health`, catalog, prices, watchlist CRUD, overlay state (POST/GET) e raiz web.
+
+## Observabilidade mínima
+
+- `/api/health` retorna versão, horário, acessibilidade do DB e config de upstream (sem segredos/token).
+- Logs estruturados por request de API: método, path, status e `duration_ms`.
 ## Config (env)
 
 - `HARNESS_TOKEN`: token de acesso da API/UI (quando definido, endpoints protegidos exigem token).

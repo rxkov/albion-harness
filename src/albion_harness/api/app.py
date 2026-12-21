@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import logging
+import time
+
 import httpx
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
@@ -19,6 +22,8 @@ from albion_harness.api.routes_watch import register as register_watch
 from albion_harness.cache import Cache
 from albion_harness.config import Settings
 from albion_harness.items import Catalog
+
+log = logging.getLogger("albion_harness")
 
 
 def default_components(settings: Settings) -> tuple[Catalog, AodpClient]:
@@ -76,6 +81,26 @@ def create_app(
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.middleware("http")
+    async def request_log(request: Request, call_next):
+        start = time.perf_counter()
+        status = 500
+        try:
+            response = await call_next(request)
+            status = response.status_code
+            return response
+        finally:
+            dur_ms = round((time.perf_counter() - start) * 1000, 2)
+            path = request.url.path
+            if path.startswith("/api") or path in {"/", "/app", "/tools", "/live"}:
+                log.info(
+                    "request method=%s path=%s status=%s duration_ms=%s",
+                    request.method,
+                    path,
+                    status,
+                    dur_ms,
+                )
 
     require_token = require_token_factory(settings)
 
