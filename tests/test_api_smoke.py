@@ -89,6 +89,12 @@ def test_smoke_api_flow_no_external_network(tmp_path):
     assert r.status_code == 200
     assert r.json()["item"] == "T4_BAG"
 
+    # market top (mocked)
+    r = c.get("/api/market/top?item=T4_BAG&quality=1&limit=5")
+    assert r.status_code == 200
+    body = r.json()
+    assert body.get("item") == "T4_BAG" or "cities" in body or "prices" in body
+
     # watchlist CRUD
     payload = {
         "item": "T4_BAG",
@@ -106,6 +112,10 @@ def test_smoke_api_flow_no_external_network(tmp_path):
         params={"item": "T4_BAG", "city": "Lymhurst", "kind": "sell_below", "quality": 1},
     )
     assert r.status_code == 200 and r.json()["ok"] is True
+
+    # chat disabled contract
+    r = c.post("/api/chat", json={"message": "ping", "thread": "geral"})
+    assert r.status_code in (200, 503)
 
     # overlay state
     r = c.post(
