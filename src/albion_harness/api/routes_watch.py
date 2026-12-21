@@ -4,7 +4,8 @@ from typing import Any
 
 from fastapi import Depends, HTTPException
 
-from albion_harness.api.common import ITEM_RE, json_read, json_write
+from albion_harness.api.common import ITEM_RE
+from albion_harness.api.store import load_json_list, save_json_list, validate_watchlist_entry
 
 
 def register(app, require_token):
@@ -12,16 +13,16 @@ def register(app, require_token):
     aodp = app.state.aodp
 
     def _watch_read() -> list[dict[str, Any]]:
-        return json_read(settings.data_dir, "watchlist")
+        return load_json_list(settings.data_dir, "watchlist")
 
     def _watch_write(items: list[dict[str, Any]]) -> None:
-        json_write(settings.data_dir, "watchlist", items)
+        save_json_list(settings.data_dir, "watchlist", items)
 
     def _ignore_read() -> list[dict[str, Any]]:
-        return json_read(settings.data_dir, "ignorelist")
+        return load_json_list(settings.data_dir, "ignorelist")
 
     def _ignore_write(items: list[dict[str, Any]]) -> None:
-        json_write(settings.data_dir, "ignorelist", items)
+        save_json_list(settings.data_dir, "ignorelist", items)
 
     @app.get("/api/watchlist", dependencies=[Depends(require_token)])
     def watchlist_list() -> dict[str, Any]:
@@ -29,21 +30,20 @@ def register(app, require_token):
 
     @app.post("/api/watchlist", dependencies=[Depends(require_token)])
     def watchlist_add(payload: dict[str, Any]) -> dict[str, Any]:
-        item = str(payload.get("item") or "").strip().upper()
-        if not ITEM_RE.match(item):
-            raise HTTPException(status_code=422, detail="item inválido")
-        city = str(payload.get("city") or "").strip()
-        kind = str(payload.get("kind") or "sell_below").strip()
-        threshold = int(payload.get("threshold") or 0)
+        entry = validate_watchlist_entry(payload, item_re=ITEM_RE)
         items = _watch_read()
-        entry = {"item": item, "city": city, "kind": kind, "threshold": threshold}
         items = [
             x
             for x in items
-            if not (x.get("item") == item and x.get("city") == city and x.get("kind") == kind)
+            if not (
+                x.get("item") == entry["item"]
+                and x.get("city") == entry["city"]
+                and x.get("kind") == entry["kind"]
+            )
         ]
         items.append(entry)
-        _watch_write(items[:100])
+        items = items[:100]
+        _watch_write(items)
         return {"ok": True, "items": items}
 
     @app.delete("/api/watchlist", dependencies=[Depends(require_token)])
@@ -91,23 +91,27 @@ def register(app, require_token):
                 out.append({"watch": w, "hit": hit, "item": item})
         return {"ok": True, "alerts": out, "count": len(out)}
 
-
     @app.get("/api/ignorelist", dependencies=[Depends(require_token)])
     def ignore_list() -> dict[str, Any]:
         return {"ok": True, "items": _ignore_read()}
 
     @app.post("/api/ignorelist", dependencies=[Depends(require_token)])
     def ignore_add(payload: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(payload, dict):
+            raise HTTPException(status_code=422, detail="payload inválido")
         name = str(payload.get("name") or "").strip()
         if len(name) < 2:
             raise HTTPException(status_code=422, detail="name inválido")
+        if len(name) > 64:
+            raise HTTPException(status_code=422, detail="name muito longo")
         reason = str(payload.get("reason") or "").strip()[:120]
         note = str(payload.get("note") or "").strip()[:240]
         items = _ignore_read()
         entry = {"name": name, "name_lc": name.lower(), "reason": reason, "note": note}
         items = [x for x in items if str(x.get("name_lc") or "").lower() != name.lower()]
         items.append(entry)
-        _ignore_write(items[:500])
+        items = items[:500]
+        _ignore_write(items)
         return {"ok": True, "items": items}
 
     @app.delete("/api/ignorelist", dependencies=[Depends(require_token)])
@@ -120,4 +124,3 @@ def register(app, require_token):
         ]
         _ignore_write(items)
         return {"ok": True, "items": items}
-
