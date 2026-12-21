@@ -14,16 +14,27 @@ if (!(Test-Path $csc)) { throw "csc.exe nao encontrado (instale .NET Framework 4
 Get-Process AlbionOverlay -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Milliseconds 400
 New-Item -ItemType Directory -Force -Path $WorkDir | Out-Null
-foreach ($f in @("AlbionOverlay.cs", "ocr_json.ps1")) {
-  $src = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot $f))
-  $dst = [IO.Path]::GetFullPath((Join-Path $WorkDir $f))
-  if ($src -ne $dst) { Copy-Item $src $dst -Force }
+
+# Copy source files (all .cs + ocr script)
+$srcDir = $PSScriptRoot
+Get-ChildItem -Path $srcDir -Filter *.cs | ForEach-Object {
+  $dst = [IO.Path]::GetFullPath((Join-Path $WorkDir $_.Name))
+  $src = [IO.Path]::GetFullPath($_.FullName)
+  if ($src -ne $dst) { Copy-Item $_.FullName $dst -Force }
 }
+$ocrSrc = [IO.Path]::GetFullPath((Join-Path $srcDir "ocr_json.ps1"))
+$ocrDst = [IO.Path]::GetFullPath((Join-Path $WorkDir "ocr_json.ps1"))
+if ($ocrSrc -ne $ocrDst) { Copy-Item $ocrSrc $ocrDst -Force }
+
+$sources = Get-ChildItem -Path $WorkDir -Filter *.cs | Where-Object { $_.Name -ne 'AlbionOverlay.cs' -or (Get-Content $_.FullName -Raw).Length -gt 200 } | ForEach-Object { $_.FullName }
+# Prefer all real source files except placeholder
+$real = Get-ChildItem -Path $WorkDir -Filter *.cs | Where-Object { $_.Name -ne 'AlbionOverlay.cs' } | ForEach-Object { $_.FullName }
+if ($real.Count -eq 0) { $real = @(Join-Path $WorkDir "AlbionOverlay.cs") }
 
 & $csc /nologo /target:winexe "/out:$WorkDir\AlbionOverlay.exe" `
   /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll `
-  (Join-Path $WorkDir "AlbionOverlay.cs")
-if ($LASTEXITCODE -ne 0) { throw "falha ao compilar AlbionOverlay.cs" }
+  $real
+if ($LASTEXITCODE -ne 0) { throw "falha ao compilar AlbionOverlay" }
 Write-Host "ok: $WorkDir\AlbionOverlay.exe"
 
 if ($NoTask) { return }
