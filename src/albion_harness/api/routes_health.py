@@ -7,6 +7,7 @@ from fastapi.responses import HTMLResponse
 
 from albion_harness import __version__
 from albion_harness.api.common import index_html
+from albion_harness.api.store import quarantine_count
 
 
 def _db_accessible(db_path: Path) -> bool:
@@ -40,6 +41,9 @@ def register(app):
                 "chat_autostart": bool(settings.chat_autostart),
                 "cors_origins": list(settings.cors_origins),
                 "token_configured": bool(settings.token),
+            },
+            "store": {
+                "quarantined_files": quarantine_count(),
             },
         }
 
