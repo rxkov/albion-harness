@@ -1,0 +1,242 @@
+from __future__ import annotations
+
+import json
+import re
+import time
+from typing import Any
+
+from fastapi import Depends, HTTPException
+
+from albion_harness.api.common import ITEM_RE
+from albion_harness.api.player_scan import player_scan_impl
+from albion_harness.flip import routes as flip_routes
+from albion_harness.intel import danger_score
+from albion_harness.overlay import build_annotations, detect_city
+
+
+def register(app, require_token):
+    settings = app.state.settings
+    aodp = app.state.aodp
+
+    @app.post("/api/overlay/state")
+    def overlay_state_set(payload: dict[str, Any]) -> dict[str, Any]:
+        # no auth required from local overlay; keeps last snapshot for /live view
+        payload = payload or {}
+        payload["ts"] = time.time()
+        payload["ok"] = True
+        # cap size
+        lines = payload.get("lines") or []
+        if isinstance(lines, list) and len(lines) > 300:
+            payload["lines"] = lines[:300]
+        anns = payload.get("anns") or []
+        if isinstance(anns, list) and len(anns) > 20:
+            payload["anns"] = anns[:20]
+        app.state.overlay_state = payload
+        return {"ok": True}
+
+    @app.get("/api/overlay/state")
+    def overlay_state_get() -> dict[str, Any]:
+        state = dict(getattr(app.state, "overlay_state", {}) or {})
+        state.setdefault("ok", True)
+        state["age"] = max(0.0, time.time() - float(state.get("ts") or 0))
+        return state
+
+    @app.post("/api/overlay/hud", dependencies=[Depends(require_token)])
+    def overlay_hud(payload: dict[str, Any]) -> dict[str, Any]:
+        city = str(payload.get("city") or "").strip()
+        item = str(payload.get("item") or "").strip().upper()
+        player = str(payload.get("player") or "").strip()
+        out: dict[str, Any] = {
+            "ok": True,
+            "city": city,
+            "item": item,
+            "gold": 0,
+            "prices": [],
+            "best_sell": None,
+            "best_buy": None,
+            "flips": [],
+            "player": None,
+            "danger": None,
+            "advice": "",
+        }
+        try:
+            cached = aodp.cache.get("gold:all")
+            if cached is not None:
+                latest = (cached[0] or {}).get("latest") or {}
+                out["gold"] = int(latest.get("price") or 0)
+        except Exception:  # noqa: BLE001
+            pass
+        if item and ITEM_RE.match(item):
+            try:
+                data = aodp.fetch_prices(item)
+                rows = [r for r in (data.get("cities") or []) if r.get("has_data")]
+                shown = [r for r in rows if not city or r.get("city") == city]
+                out["prices"] = (shown or rows)[:8]
+                sells = [r for r in rows if int(r.get("sell_price_min") or 0) > 0]
+                buys = [r for r in rows if int(r.get("buy_price_max") or 0) > 0]
+                if sells:
+                    out["best_sell"] = min(sells, key=lambda r: int(r["sell_price_min"]))
+                if buys:
+                    out["best_buy"] = max(buys, key=lambda r: int(r["buy_price_max"]))
+                out["flips"] = flip_routes(data.get("cities", []))[:3]
+                if out["flips"]:
+                    f0 = out["flips"][0]
+                    out["advice"] = (
+                        f"flip: comprar em {f0.get('buy_city')} ({f0.get('buy_price')}) "
+                        f"e vender em {f0.get('sell_city')} ({f0.get('sell_price')}) "
+                        f"lucro {float(f0.get('profit') or 0):.0f}"
+                    )
+                elif out["best_sell"]:
+                    bs0 = out["best_sell"]
+                    out["advice"] = f"menor ask: {bs0.get('sell_price_min')} em {bs0.get('city')}"
+                    if out["best_buy"]:
+                        bb0 = out["best_buy"]
+                        out["advice"] += (
+                            f" · maior bid: {bb0.get('buy_price_max')} em {bb0.get('city')}"
+                        )
+            except Exception:  # noqa: BLE001
+                pass
+        if player:
+            try:
+                scan = player_scan_impl(settings, aodp, player, city)
+                if scan.get("found"):
+                    out["player"] = {
+                        "name": scan.get("name"),
+                        "guild": scan.get("guild"),
+                        "killFame": scan.get("killFame"),
+                        "avgIp": scan.get("avgIp"),
+                        "totalValue": scan.get("totalValue"),
+                    }
+                    out["danger"] = danger_score(scan)
+            except Exception:  # noqa: BLE001
+                pass
+        return out
+
+
+    def _parse_ocr_lines(raw_lines: Any) -> list[dict[str, Any]]:
+        lines: list[dict[str, Any]] = []
+        if not isinstance(raw_lines, list):
+            return lines
+        for ln in raw_lines[:400]:
+            if not isinstance(ln, dict):
+                continue
+            t = str(ln.get("text") or "").strip()
+            if not t:
+                continue
+            try:
+                x = int(ln.get("x") or 0)
+                y = int(ln.get("y") or 0)
+                w = int(ln.get("w") or 0)
+                h = int(ln.get("h") or 0)
+            except (TypeError, ValueError):
+                x = y = w = h = 0
+            lines.append({"text": t[:400], "x": x, "y": y, "w": w, "h": h})
+        return lines
+
+
+    def _chat_call(prompt: str, model: str, thread: str = "ocr") -> str:
+        fn = getattr(app.state, "chat_call", None)
+        if fn is not None:
+            return fn(prompt, model, thread)
+        fn = getattr(app.state, "chat_fn", None)
+        if fn is not None:
+            return fn(prompt, model, thread)
+        raise RuntimeError("chat_call not configured")
+
+    @app.post("/api/ocr-analyze", dependencies=[Depends(require_token)])
+    def ocr_analyze(payload: dict[str, Any]) -> dict[str, Any]:
+        lines = _parse_ocr_lines(payload.get("lines"))
+        text = str(payload.get("text") or "").strip()
+        if not text and lines:
+            text = "\n".join(line["text"] for line in lines)
+        if not text:
+            raise HTTPException(status_code=422, detail="texto OCR vazio")
+        if len(text) > 12000:
+            text = text[:12000]
+        image = payload.get("image") if isinstance(payload.get("image"), dict) else {}
+        try:
+            img_w = int(image.get("w") or 0) or 1024
+            img_h = int(image.get("h") or 0) or 768
+        except (TypeError, ValueError):
+            img_w, img_h = 1024, 768
+        img_w = max(64, min(img_w, 16384))
+        img_h = max(64, min(img_h, 16384))
+        city = str(payload.get("city") or "").strip() or detect_city(lines)
+        system = (
+            "Você analisa OCR da tela do Albion Online. "
+            "Responda SOMENTE JSON válido, sem markdown. "
+            'Formato: {"player":"nick se visível","map":"mapa/local se visível",'
+            '"open_ui":"inventory|bank|market|map|chest|craft|none",'
+            '"hovered_item":"item sob mouse/tooltip se visível",'
+            '"item_query":"nome buscável pt-br (ex: madeira t4)",'
+            '"item_id":"T?_... ou vazio","city":"cidade mercado se visível",'
+            '"action":"buy|sell|flip|check","prices_seen":[],'
+            '"chat":[{"nick":"","msg":""}],'
+            '"translation":"tradução pt-br de chat/msg estrangeiro",'
+            '"advice":"frase curta pt-br do que fazer"}. '
+            "Chat espanhol/inglês -> translation. Campo desconhecido = vazio/[]."
+        )
+        prompt = (
+            system
+            + "\n\nCIDADE_DO_USUARIO: "
+            + (city or "?")
+            + "\n\nTEXTO_OCR:\n"
+            + text
+            + "\n\nJSON:"
+        )
+        model = settings.chat_model
+        try:
+            out = _chat_call(prompt, model, "ocr")
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(status_code=502, detail=f"falha ao analisar OCR: {exc}") from exc
+        out = (out or "").strip()
+        m = re.search(r"\{.*\}", out, re.S)
+        obj: dict[str, Any] = {}
+        if m:
+            try:
+                obj = json.loads(m.group(0))
+            except Exception:
+                obj = {}
+        if not obj:
+            obj = {
+                "item_query": "",
+                "item_id": "",
+                "city": city,
+                "action": "check",
+                "prices_seen": [],
+                "translation": "",
+                "advice": out[:300],
+            }
+        meta = {
+            "player": str(obj.get("player") or ""),
+            "map": str(obj.get("map") or ""),
+            "open_ui": str(obj.get("open_ui") or "none"),
+            "city": str(obj.get("city") or city),
+            "item_query": str(obj.get("item_query") or ""),
+            "item_id": str(obj.get("item_id") or ""),
+            "hovered_item": str(obj.get("hovered_item") or ""),
+            "action": str(obj.get("action") or "check"),
+            "advice": str(obj.get("advice") or ""),
+            "chat": obj.get("chat") if isinstance(obj.get("chat"), list) else [],
+        }
+        translation = str(obj.get("translation") or "")
+        anns = build_annotations(
+            lines,
+            img_w,
+            img_h,
+            translation=translation,
+            advice=meta["advice"],
+            city=meta["city"],
+            item=meta["item_id"],
+        )
+        return {
+            "ok": True,
+            "model": model,
+            "agent": settings.chat_agent,
+            "result": obj,
+            "meta": meta,
+            "translation": translation,
+            "anns": anns,
+            "image": {"w": img_w, "h": img_h},
+        }
+
