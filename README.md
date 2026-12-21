@@ -194,6 +194,11 @@ Com o servidor rodando (`python -m albion_harness serve --db data/harness.db --p
 
 O smoke cobre: `/api/health`, catalog, prices, watchlist CRUD, overlay state (POST/GET) e raiz web.
 
+Notas:
+- `SMOKE_CURL_TIMEOUT` (default 15s) controla timeout de cada request.
+- `SMOKE_STRICT=1` faz o passo de `/api/prices` falhar se o upstream AODP estiver indisponível (por padrão ele marca `SKIP` com diagnóstico, pois depende de rede externa).
+- Para CI/validação sem rede externa, use o smoke pytest: `uv run pytest -q tests/test_api_smoke.py`.
+
 ## Observabilidade mínima
 
 - `/api/health` retorna versão, horário, acessibilidade do DB e config de upstream (sem segredos/token).
