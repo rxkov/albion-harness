@@ -46,7 +46,35 @@ echo "[5/6] overlay state"
 curl -fsS --max-time "$CURL_TIMEOUT" -X POST "$BASE_URL/api/overlay/state" -H 'Content-Type: application/json' -d '{"version":1,"status":"live","city":"Lymhurst","item":"T4_BAG","lines":[]}' | python3 -c 'import sys,json; d=json.load(sys.stdin); assert d["ok"] is True; print("post ok")'
 curl -fsS --max-time "$CURL_TIMEOUT" "$BASE_URL/api/overlay/state" | python3 -c 'import sys,json; d=json.load(sys.stdin); assert d["status"]=="live"; assert d["item"]=="T4_BAG"; print("get ok")'
 
-echo "[6/6] web root"
+echo "[6/8] market top"
+set +e
+TOP_OUT=$(ahdr "$BASE_URL/api/market/top?item=T4_BAG&quality=1&limit=5" 2>&1)
+TOP_RC=$?
+set -e
+if [ $TOP_RC -ne 0 ]; then
+  if [ "$STRICT" = "1" ]; then
+    echo "FAIL market_top: $TOP_OUT" >&2
+    exit $TOP_RC
+  fi
+  echo "SKIP market_top (upstream/offline?): $TOP_OUT"
+else
+  printf '%s' "$TOP_OUT" | python3 -c 'import sys,json; d=json.load(sys.stdin); assert "item" in d or "prices" in d or "cities" in d; print("ok")'
+fi
+
+echo "[7/8] chat disabled contract"
+CHAT_CODE=$(curl -sS -o /tmp/smoke_chat_body.$ -w "%{http_code}" --max-time "$CURL_TIMEOUT" -X POST "$BASE_URL/api/chat" -H 'Content-Type: application/json' -d '{"message":"ping","thread":"geral"}')
+if [ "$CHAT_CODE" = "503" ]; then
+  echo "ok disabled/unavailable (503)"
+elif [ "$CHAT_CODE" = "200" ]; then
+  echo "ok chat responded (200)"
+else
+  echo "FAIL chat unexpected status $CHAT_CODE" >&2
+  cat /tmp/smoke_chat_body.$ >&2 || true
+  exit 1
+fi
+rm -f /tmp/smoke_chat_body.$
+
+echo "[8/8] web root"
 curl -fsS --max-time "$CURL_TIMEOUT" "$BASE_URL/" >/dev/null && echo "ok"
 
 echo "SMOKE OK"
