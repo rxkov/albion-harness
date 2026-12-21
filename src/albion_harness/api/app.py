@@ -44,6 +44,7 @@ def create_app(
     settings: Settings,
     catalog: Catalog | None = None,
     aodp: AodpClient | None = None,
+    chat_provider: object | None = None,
 ) -> FastAPI:
     if catalog is None or aodp is None:
         default_catalog, default_aodp = default_components(settings)
@@ -54,6 +55,7 @@ def create_app(
     app.state.settings = settings
     app.state.catalog = catalog
     app.state.aodp = aodp
+    app.state.chat_provider = chat_provider
     assets = WEB_DIR / "assets"
     if assets.exists():
         app.mount("/assets", StaticFiles(directory=str(assets)), name="assets")

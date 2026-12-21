@@ -89,3 +89,24 @@ def test_chat_timeout_configurable(tmp_path):
         chat_timeout=12.5,
     )
     assert s.chat_timeout == 12.5
+
+
+class FakeProvider:
+    def __init__(self):
+        self.calls = []
+
+    def chat(self, prompt, model, thread="geral"):
+        self.calls.append({"prompt": prompt, "model": model, "thread": thread})
+        return "ok-resposta"
+
+
+def test_chat_uses_injected_provider(tmp_path):
+    provider = FakeProvider()
+    c = make_client(tmp_path, chat_enabled=True)
+    c.app.state.chat_provider = provider
+    r = c.post("/api/chat", json={"message": "oi", "thread": "geral"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["ok"] is True
+    assert body["answer"] == "ok-resposta"
+    assert provider.calls[0]["thread"] == "geral"
