@@ -9,7 +9,7 @@ from fastapi import Depends, HTTPException, Query
 from fastapi.responses import HTMLResponse
 
 from albion_harness.aodp import UpstreamError
-from albion_harness.api.common import ITEM_RE
+from albion_harness.api.common import ITEM_RE, normalize_market_item
 from albion_harness.flip import routes as flip_routes
 
 
@@ -52,12 +52,12 @@ def register(app, require_token):
     @app.get("/api/market/top", dependencies=[Depends(require_token)])
     def market_top(
         item: str = Query(...),
+        quality: int = Query(1, ge=1, le=5),
         limit: int = Query(8, ge=1, le=20),
     ) -> dict[str, Any]:
-        if not ITEM_RE.match(item):
-            raise HTTPException(status_code=422, detail="item inválido")
+        norm = normalize_market_item(item, quality)
         try:
-            data = aodp.fetch_prices(item)
+            data = aodp.fetch_prices(norm["item_id"], quality=norm["quality"])
         except UpstreamError as exc:
             raise HTTPException(status_code=502, detail=f"AODP indisponível: {exc}") from exc
         rows = data.get("cities", [])
@@ -72,19 +72,20 @@ def register(app, require_token):
         )
         return {
             "ok": True,
-            "item": item,
+            "item": norm["item_id"],
+            "quality": norm["quality"],
+            "enchant": norm["enchant"],
+            "tier": norm["tier"],
             "stale": data.get("stale", False),
             "best_sells": sells[:limit],
             "best_buys": buys[:limit],
         }
 
-
     @app.get("/api/export/prices", dependencies=[Depends(require_token)])
     def export_prices(item: str = Query(...), quality: int = Query(1, ge=1, le=5)) -> HTMLResponse:
-        if not ITEM_RE.match(item):
-            raise HTTPException(status_code=422, detail="item inválido")
+        norm = normalize_market_item(item, quality)
         try:
-            data = aodp.fetch_prices(item, quality=quality)
+            data = aodp.fetch_prices(norm["item_id"], quality=norm["quality"])
         except UpstreamError as exc:
             raise HTTPException(status_code=502, detail=f"AODP indisponível: {exc}") from exc
         lines = [
@@ -105,12 +106,12 @@ def register(app, require_token):
                 )
             )
         body = "\n".join(lines) + "\n"
+        filename = f"{norm['item_id']}-q{norm['quality']}-prices.csv"
         return HTMLResponse(
             body,
             media_type="text/csv",
-            headers={"Content-Disposition": f"attachment; filename={item}-prices.csv"},
+            headers={"Content-Disposition": f"attachment; filename={filename}"},
         )
-
 
     @app.get("/api/prices", dependencies=[Depends(require_token)])
     def prices(
@@ -118,11 +119,17 @@ def register(app, require_token):
         cities: str | None = Query(None),
         quality: int = Query(1, ge=1, le=5),
     ) -> dict[str, Any]:
-        if not ITEM_RE.match(item):
-            raise HTTPException(status_code=422, detail="item inválido")
+        norm = normalize_market_item(item, quality)
         city_list = [c.strip() for c in cities.split(",") if c.strip()] if cities else None
         try:
-            return aodp.fetch_prices(item, cities=city_list, quality=quality)
+            data = aodp.fetch_prices(norm["item_id"], cities=city_list, quality=norm["quality"])
+            return {
+                **data,
+                "item": norm["item_id"],
+                "quality": norm["quality"],
+                "enchant": norm["enchant"],
+                "tier": norm["tier"],
+            }
         except UpstreamError as exc:
             raise HTTPException(status_code=502, detail=f"AODP indisponível: {exc}") from exc
 
@@ -133,36 +140,44 @@ def register(app, require_token):
         time_scale: int = Query(6, ge=1, le=24),
         quality: int = Query(1, ge=1, le=5),
     ) -> dict[str, Any]:
-        if not ITEM_RE.match(item):
-            raise HTTPException(status_code=422, detail="item inválido")
+        norm = normalize_market_item(item, quality)
         city_list = [c.strip() for c in cities.split(",") if c.strip()] if cities else None
         try:
-            return aodp.fetch_history(
-                item, cities=city_list, time_scale=time_scale, quality=quality
+            data = aodp.fetch_history(
+                norm["item_id"], cities=city_list, time_scale=time_scale, quality=norm["quality"]
             )
+            return {
+                **data,
+                "item": norm["item_id"],
+                "quality": norm["quality"],
+                "enchant": norm["enchant"],
+                "tier": norm["tier"],
+            }
         except UpstreamError as exc:
             raise HTTPException(status_code=502, detail=f"AODP indisponível: {exc}") from exc
 
     @app.get("/api/flip", dependencies=[Depends(require_token)])
     def flip(
         item: str = Query(...),
+        quality: int = Query(1, ge=1, le=5),
         tax: float = Query(0.08, ge=0.0, le=1.0),
         extra_cost: float = Query(0.0, ge=0.0),
     ) -> dict[str, Any]:
-        if not ITEM_RE.match(item):
-            raise HTTPException(status_code=422, detail="item inválido")
+        norm = normalize_market_item(item, quality)
         try:
-            data = aodp.fetch_prices(item)
+            data = aodp.fetch_prices(norm["item_id"], quality=norm["quality"])
         except UpstreamError as exc:
             raise HTTPException(status_code=502, detail=f"AODP indisponível: {exc}") from exc
         found = flip_routes(data["cities"], tax=tax, extra_cost=extra_cost)
         return {
-            "item": item,
+            "item": norm["item_id"],
+            "quality": norm["quality"],
+            "enchant": norm["enchant"],
+            "tier": norm["tier"],
             "stale": data["stale"],
             "routes": found,
             "reason": None if found else "sem rota lucrativa com os dados atuais",
         }
-
 
     @app.get("/api/opportunities", dependencies=[Depends(require_token)])
     def opportunities(

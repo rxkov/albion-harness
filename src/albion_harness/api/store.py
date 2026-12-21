@@ -142,6 +142,11 @@ def validate_watchlist_entry(payload: dict[str, Any], *, item_re) -> dict[str, A
     item = _clean_text(payload.get("item") or "", max_len=MAX_ITEM_ID_LEN, field="item").upper()
     if not item_re.match(item):
         raise HTTPException(status_code=422, detail="item inválido")
+    # normalize enchant suffix shape
+    if "@" in item:
+        base, ench = item.rsplit("@", 1)
+        if not base or not ench.isdigit() or int(ench) < 0 or int(ench) > 4:
+            raise HTTPException(status_code=422, detail="item inválido")
     city = _clean_text(payload.get("city") or "", max_len=64, field="city")
     kind = _clean_text(payload.get("kind") or "sell_below", max_len=32, field="kind")
     if kind not in {"sell_below", "buy_above"}:
@@ -149,7 +154,8 @@ def validate_watchlist_entry(payload: dict[str, Any], *, item_re) -> dict[str, A
     threshold = _clean_int(
         payload.get("threshold") or 0, field="threshold", min_value=0, max_value=10**12
     )
-    return {"item": item, "city": city, "kind": kind, "threshold": threshold}
+    quality = _clean_int(payload.get("quality") or 1, field="quality", min_value=1, max_value=5)
+    return {"item": item, "city": city, "kind": kind, "threshold": threshold, "quality": quality}
 
 
 def validate_build_entry(payload: dict[str, Any]) -> dict[str, Any]:
