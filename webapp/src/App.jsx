@@ -10,6 +10,7 @@ import LivePage from './pages/LivePage'
 export default function App() {
   const [route, nav] = useHashRoute()
   const [q, setQ] = useState('')
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [category, setCategory] = useState('all')
   const [catalog, setCatalog] = useState({items:[],counts:{},total:0})
   const [opps, setOpps] = useState([])
@@ -79,10 +80,10 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#0b0e11] text-[#eaecef]">
-      <Topbar page={page} onNav={(p)=>nav(p)} q={q} setQ={setQ} onSearch={onSearch} />
+      <Topbar page={page} onNav={(p)=>{ nav(p); setMobileMenuOpen(false) }} q={q} setQ={setQ} onSearch={onSearch} onOpenMenu={()=>setMobileMenuOpen(true)} />
       <div className="flex">
-        <Sidebar category={category} setCategory={(c)=>{setCategory(c); nav('market')}} counts={catalog.counts} page={page} onNav={(p)=>nav(p)} />
-        <main className="flex-1 min-w-0 px-4 md:px-6 py-5 max-w-[1760px]">
+        <Sidebar category={category} setCategory={(c)=>{setCategory(c); nav('market')}} counts={catalog.counts} page={page} onNav={(p)=>{ nav(p); setMobileMenuOpen(false) }} mobileOpen={mobileMenuOpen} onClose={()=>setMobileMenuOpen(false)} />
+        <main className="flex-1 min-w-0 px-4 md:px-6 py-5 max-w-[1760px] overflow-x-hidden">
           {error ? <div className="mb-4 bg-[#2b1215] border border-[#f6465d]/30 text-[#ff8b98] rounded-lg px-4 py-3 text-sm">{error}</div> : null}
 
           {(route.page==='home' || route.page==='market') && (
