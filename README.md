@@ -182,3 +182,15 @@ CI (GitHub Actions): `.github/workflows/ci.yml` runs ruff + pytest + webapp buil
 ## License
 
 Internal/experimental. Check Albion/AODP/Gameinfo data terms before commercial redistribution.
+
+## Config (env)
+
+- `HARNESS_TOKEN`: token de acesso da API/UI (quando definido, endpoints protegidos exigem token).
+- `HARNESS_CORS_ORIGINS`: lista CSV de origens CORS permitidas. Quando `HARNESS_TOKEN` está definido e a var não é informada, o padrão fica restrito a localhost.
+- `HARNESS_CHAT_ENABLED`: `1/0` habilita/desabilita `/api/chat` (default: `1`).
+- `HARNESS_CHAT_AUTOSTART`: `1` permite auto-iniciar `opencode serve` localmente; default `0` (sem auto-start implícito).
+- `HARNESS_OPENCODE_BASE`: base URL do opencode local (default: `http://127.0.0.1:4097`).
+- `HARNESS_CHAT_MODEL`: modelo usado no chat.
+- `HARNESS_CHAT_AGENT`: agente opencode (opcional).
+- `HARNESS_CHAT_TIMEOUT`: timeout (s) das chamadas ao opencode.
+- `HARNESS_CHAT_COOLDOWN`: cooldown padrão (s) em rate limit.
