@@ -6,6 +6,7 @@ import time
 from typing import Any
 
 from fastapi import Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from albion_harness.api.common import ITEM_RE
 from albion_harness.api.player_scan import player_scan_impl
@@ -16,70 +17,105 @@ from albion_harness.overlay import build_annotations, detect_city
 OVERLAY_STATE_VERSION = 1
 
 
+class OverlayStatePayload(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    version: int = OVERLAY_STATE_VERSION
+    status: str = "idle"
+    city: str = ""
+    item: str = ""
+    player: str = ""
+    ui: str = ""
+    open_ui: str = ""
+    lines: list[Any] = Field(default_factory=list)
+    anns: list[Any] = Field(default_factory=list)
+    meta: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("version")
+    @classmethod
+    def _version_ok(cls, v: int) -> int:
+        if isinstance(v, bool) or v < 1:
+            raise ValueError("version deve ser inteiro >= 1")
+        return v
+
+    @field_validator("status", "city", "item", "player", "ui", "open_ui", mode="before")
+    @classmethod
+    def _textish(cls, v: Any) -> str:
+        if v is None:
+            return ""
+        if not isinstance(v, (str, int, float, bool)):
+            raise ValueError("deve ser texto")
+        return str(v).strip()
+
+    @field_validator("lines", mode="before")
+    @classmethod
+    def _lines(cls, v: Any) -> list[Any]:
+        if v is None:
+            return []
+        if not isinstance(v, list):
+            raise ValueError("lines deve ser uma lista")
+        return v[:300]
+
+    @field_validator("anns", mode="before")
+    @classmethod
+    def _anns(cls, v: Any) -> list[Any]:
+        if v is None:
+            return []
+        if not isinstance(v, list):
+            raise ValueError("anns deve ser uma lista")
+        return v[:20]
+
+    @field_validator("meta", mode="before")
+    @classmethod
+    def _meta(cls, v: Any) -> dict[str, Any]:
+        if v is None:
+            return {}
+        if not isinstance(v, dict):
+            raise ValueError("meta deve ser um objeto")
+        return v
+
+    @model_validator(mode="after")
+    def _normalize(self) -> OverlayStatePayload:
+        self.status = (self.status or "idle")[:40]
+        self.city = self.city[:80]
+        self.item = self.item[:80].upper()
+        self.player = self.player[:120]
+        ui = (self.ui or self.open_ui)[:80]
+        self.ui = ui
+        self.open_ui = ui
+        return self
+
+
 def _normalize_overlay_state(payload: Any) -> dict[str, Any]:
     if payload is None:
         payload = {}
     if not isinstance(payload, dict):
         raise HTTPException(status_code=422, detail="payload deve ser um objeto JSON")
+    try:
+        model = OverlayStatePayload.model_validate(payload)
+    except Exception as exc:
+        msg = str(exc)
+        if "lines deve ser uma lista" in msg:
+            detail = "lines deve ser uma lista"
+        elif "anns deve ser uma lista" in msg:
+            detail = "anns deve ser uma lista"
+        elif "meta deve ser um objeto" in msg:
+            detail = "meta deve ser um objeto"
+        elif "version deve ser inteiro >= 1" in msg:
+            detail = "version deve ser inteiro >= 1"
+        elif "deve ser texto" in msg:
+            detail = "campo texto inválido"
+            for k in ("status", "city", "item", "player", "ui", "open_ui"):
+                if k in msg:
+                    detail = f"{k} deve ser texto"
+                    break
+        else:
+            detail = "payload inválido"
+        raise HTTPException(status_code=422, detail=detail) from exc
 
-    def _txt(key: str, max_len: int = 200) -> str:
-        v = payload.get(key)
-        if v is None:
-            return ""
-        if not isinstance(v, (str, int, float, bool)):
-            raise HTTPException(status_code=422, detail=f"{key} deve ser texto")
-        return str(v).strip()[:max_len]
-
-    lines = payload.get("lines")
-    if lines is None:
-        lines_out: list[Any] = []
-    elif isinstance(lines, list):
-        lines_out = lines[:300]
-    else:
-        raise HTTPException(status_code=422, detail="lines deve ser uma lista")
-
-    anns = payload.get("anns")
-    if anns is None:
-        anns_out: list[Any] = []
-    elif isinstance(anns, list):
-        anns_out = anns[:20]
-    else:
-        raise HTTPException(status_code=422, detail="anns deve ser uma lista")
-
-    meta = payload.get("meta")
-    if meta is None:
-        meta_out: dict[str, Any] = {}
-    elif isinstance(meta, dict):
-        meta_out = meta
-    else:
-        raise HTTPException(status_code=422, detail="meta deve ser um objeto")
-
-    # accept ui/open_ui aliases
-    ui = _txt("ui", 80) or _txt("open_ui", 80)
-    status = _txt("status", 40) or "idle"
-    version = payload.get("version", OVERLAY_STATE_VERSION)
-    if not isinstance(version, int) or isinstance(version, bool) or version < 1:
-        raise HTTPException(status_code=422, detail="version deve ser inteiro >= 1")
-
-    state: dict[str, Any] = {
-        "ok": True,
-        "version": version,
-        "ts": time.time(),
-        "status": status,
-        "city": _txt("city", 80),
-        "item": _txt("item", 80).upper(),
-        "player": _txt("player", 120),
-        "ui": ui,
-        "open_ui": ui,
-        "lines": lines_out,
-        "anns": anns_out,
-        "meta": meta_out,
-    }
-
-    # preserve known extra fields (tolerate extras) with safe scalar/object passthrough
-    for k, v in payload.items():
-        if k not in state:
-            state[k] = v
+    state = model.model_dump()
+    state["ok"] = True
+    state["ts"] = time.time()
     return state
 
 
@@ -176,7 +212,6 @@ def register(app, require_token):
                 pass
         return out
 
-
     def _parse_ocr_lines(raw_lines: Any) -> list[dict[str, Any]]:
         lines: list[dict[str, Any]] = []
         if not isinstance(raw_lines, list):
@@ -196,7 +231,6 @@ def register(app, require_token):
                 x = y = w = h = 0
             lines.append({"text": t[:400], "x": x, "y": y, "w": w, "h": h})
         return lines
-
 
     def _chat_call(prompt: str, model: str, thread: str = "ocr") -> str:
         fn = getattr(app.state, "chat_call", None)
@@ -303,4 +337,3 @@ def register(app, require_token):
             "anns": anns,
             "image": {"w": img_w, "h": img_h},
         }
-
